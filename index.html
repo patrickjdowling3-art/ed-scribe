@@ -646,6 +646,17 @@
   }
   .tool-body input { margin-top: 4px; flex-shrink: 0; }
   .tool-body small { color: var(--text3); font-size: 13px; }
+  .tool-card .chip { background: var(--surface); }
+  .tool-card .chip.selected { background: var(--orange); }
+  .tool-card .vital-field input {
+    width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 16px;
+  }
+  .tool-sex { margin-top: 10px; }
   .tool-result { margin-top: 12px; font-weight: bold; font-size: 16px; }
 
   .ms-placeholder {
@@ -1149,6 +1160,7 @@
           <option value="dvt">DVT Rule Out</option>
           <option value="rash">Rash</option>
           <option value="abscess">Abscess / Skin Infection</option>
+          <option value="gi_bleed">GI Bleeding</option>
           <option value="urti">Cold / Flu / URTI</option>
           <option value="nvd">Nausea / Vomiting / Diarrhoea</option>
           <option value="joint_pain">Joint Pain / Arthritis</option>
@@ -1931,7 +1943,8 @@ function loadComplaintModule() {
     nvd: ['general','abdomen'],
     joint_pain: ['general'],
     substance: ['general'],
-    abscess: ['general','skin']
+    abscess: ['general','skin'],
+    gi_bleed: ['general','heent','abdomen','skin']
   };
   
   // Enable the relevant sections for this complaint
@@ -1964,7 +1977,8 @@ function loadComplaintModule() {
     nvd: buildNVDModule,
     joint_pain: buildJointPainModule,
     substance: buildSubstanceModule,
-    abscess: buildAbscessModule
+    abscess: buildAbscessModule,
+    gi_bleed: buildGIBleedModule
   };
   if (modules[val]) modules[val](container);
   buildDecisionTools(val, container);
@@ -2550,17 +2564,68 @@ const DECISION_TOOLS = {
       ['ecg','Abnormal ECG','abnormal ECG',1]
     ],
     result: score => `${score}/4 (${score >= 2 ? 'higher' : 'low'} risk)`
+  },
+  // Tools with typed values: fields are [key, label, unit, prefill source]; score(v) gets numbers, sex and ticks.
+  gblatchford: {
+    title:'Glasgow-Blatchford Score', noteLabel:'Glasgow-Blatchford Score', sex:true,
+    fields:[['urea','Urea','mmol/L'],['hb','Hb','g/L'],['sbp','SBP','mmHg','sbp'],['hr','HR','','hr']],
+    criteria:[
+      ['melaena','Melaena','melaena',1],
+      ['syncope','Presented with syncope','syncope',2],
+      ['hepatic','Hepatic disease','hepatic disease',2],
+      ['cardiac','Cardiac failure','cardiac failure',2]
+    ],
+    score: v => atLeast(v.urea, [[25,6],[10,4],[8,3],[6.5,2]])
+      + (v.sex === 'male' ? below(v.hb, [[100,6],[120,3],[130,1]]) : below(v.hb, [[100,6],[120,1]]))
+      + below(v.sbp, [[90,3],[100,2],[110,1]])
+      + (v.hr >= 100 ? 1 : 0),
+    result: score => `${score} (${score <= 1 ? 'low risk, consider outpatient management' : 'not low risk'})`
+  },
+  oakland: {
+    title:'Oakland Score (lower GI bleed)', noteLabel:'Oakland score', sex:true,
+    fields:[['age','Age','years','age'],['hb','Hb','g/L'],['sbp','SBP','mmHg','sbp'],['hr','HR','','hr']],
+    criteria:[
+      ['previous','Previous admission for lower GI bleeding','previous lower GI bleed admission',1],
+      ['dre_blood','Blood on digital rectal examination','blood on DRE',1]
+    ],
+    score: v => atLeast(v.age, [[70,2],[40,1]])
+      + (v.sex === 'male' ? 1 : 0)
+      + atLeast(v.hr, [[110,3],[90,2],[70,1]])
+      + below(v.sbp, [[90,5],[120,4],[130,3],[160,2]])
+      + below(v.hb, [[70,22],[90,17],[110,13],[130,8],[160,4]]),
+    result: score => `${score} (${score <= 8 ? '8 or less, safe discharge likely' : 'above 8, consider admission'})`
+  },
+  aims65: {
+    title:'AIMS65 (upper GI bleed mortality)', noteLabel:'AIMS65 score',
+    fields:[['albumin','Albumin','g/L'],['inr','INR',''],['sbp','SBP','mmHg','sbp'],['age','Age','years','age']],
+    criteria:[
+      ['ams','Altered mental status (GCS <14 or disorientation)','altered mental status',1]
+    ],
+    score: v => (v.albumin < 30 ? 1 : 0) + (v.inr > 1.5 ? 1 : 0) + (v.sbp <= 90 ? 1 : 0) + (v.age >= 65 ? 1 : 0),
+    result: score => `${score} (${score >= 2 ? 'high' : 'low'} risk)`
   }
 };
+
+// Points for the first band whose threshold the value reaches (bands listed highest first)
+function atLeast(value, bands) {
+  const band = bands.find(([threshold]) => value >= threshold);
+  return band ? band[1] : 0;
+}
+// Points for the first band the value falls below (bands listed lowest first)
+function below(value, bands) {
+  const band = bands.find(([threshold]) => value < threshold);
+  return band ? band[1] : 0;
+}
 
 const MODULE_TOOLS = {
   dvt: ['wells_dvt','wells_pe','perc'],
   chest_pain: ['wells_dvt','wells_pe','perc'],
   sob: ['wells_dvt','wells_pe','perc'],
-  syncope: ['boston','sfsr','csrs','egsys','oesil']
+  syncope: ['boston','sfsr','csrs','egsys','oesil'],
+  gi_bleed: ['gblatchford','oakland','aims65']
 };
 
-// key: tool key, value: {on, met:Set of criterion keys}. Only switched-on tools reach the note.
+// key: tool key, value: {on, met:Set of criterion keys, values:{field: text}, sex}. Only switched-on tools reach the note.
 let toolState = {};
 
 function buildDecisionTools(moduleKey, container) {
@@ -2576,10 +2641,22 @@ function buildDecisionTools(moduleKey, container) {
     <div style="font-size:16px;color:var(--text3);margin-bottom:10px;">Switch on each tool you used. Only switched-on tools are included in the note.</div>`;
   keys.forEach(key => {
     const tool = DECISION_TOOLS[key];
-    toolState[key] = {on:false, met:new Set()};
+    toolState[key] = {on:false, met:new Set(), values:{}, sex:''};
     html += `<div class="tool-card" data-tool="${key}">
       <div class="tool-head"><span>${tool.title}</span><div class="toggle" onclick="toggleDecisionTool('${key}',this)"></div></div>
       <div class="tool-body" style="display:none;">`;
+    if (tool.fields) {
+      html += `<div class="vitals-grid">`;
+      tool.fields.forEach(([field, label, unit]) => {
+        html += `<div class="vital-field"><label>${label}${unit ? ' (' + unit + ')' : ''}</label>
+          <input type="number" step="any" inputmode="decimal" data-field="${field}" oninput="updateToolValue('${key}',this)"></div>`;
+      });
+      html += `</div>`;
+    }
+    if (tool.sex) {
+      html += `<div class="chip-list tool-sex">${['male','female'].map(v =>
+        `<div class="chip" data-value="${v}" onclick="chooseToolSex('${key}',this)">${capitalizeFirst(v)}</div>`).join('')}</div>`;
+    }
     tool.criteria.forEach(([crit, text, , points]) => {
       const pts = tool.showPoints ? ` (${points > 0 ? '+' : ''}${points})` : '';
       html += `<label><input type="checkbox" data-crit="${crit}" onchange="toggleCriterion('${key}',this)"><span>${text}${pts}</span></label>`;
@@ -2592,6 +2669,7 @@ function buildDecisionTools(moduleKey, container) {
 function toggleDecisionTool(key, el) {
   const on = toolState[key].on = !toolState[key].on;
   el.classList.toggle('on', on);
+  if (on) prefillTool(key);
   el.closest('.tool-card').querySelector('.tool-body').style.display = on ? 'block' : 'none';
   markExamDirty();
 }
@@ -2616,9 +2694,68 @@ function toggleCriterion(key, input) {
   markExamDirty();
 }
 
+// Copy age, sex, HR and systolic BP from Patient Description / Vitals into empty fields
+function prefillTool(key) {
+  const tool = DECISION_TOOLS[key];
+  const state = toolState[key];
+  const card = document.querySelector(`.tool-card[data-tool="${key}"]`);
+  const sources = {
+    age: document.getElementById('pt-age-num').value,
+    hr: document.getElementById('v-hr').value,
+    sbp: document.getElementById('v-bp').value.split('/')[0]
+  };
+  (tool.fields || []).forEach(([field, , , source]) => {
+    const value = source ? sources[source].trim() : '';
+    if (!state.values[field] && value !== '' && !isNaN(Number(value))) {
+      state.values[field] = value;
+      card.querySelector(`input[data-field="${field}"]`).value = value;
+    }
+  });
+  const sex = document.getElementById('pt-sex').value;
+  if (tool.sex && !state.sex && (sex === 'male' || sex === 'female')) {
+    state.sex = sex;
+    card.querySelector(`.tool-sex .chip[data-value="${sex}"]`).classList.add('selected');
+  }
+  card.querySelector('.tool-result').textContent = toolSummary(key);
+}
+
+function updateToolValue(key, input) {
+  toolState[key].values[input.dataset.field] = input.value.trim();
+  input.closest('.tool-card').querySelector('.tool-result').textContent = toolSummary(key);
+  markExamDirty();
+}
+
+// Single choice; tapping the selected chip again clears it
+function chooseToolSex(key, el) {
+  const wasSelected = el.classList.contains('selected');
+  el.parentElement.querySelectorAll('.chip').forEach(c => c.classList.remove('selected'));
+  if (!wasSelected) el.classList.add('selected');
+  toolState[key].sex = wasSelected ? '' : el.dataset.value;
+  el.closest('.tool-card').querySelector('.tool-result').textContent = toolSummary(key);
+  markExamDirty();
+}
+
+// Fields and sex the tool still needs before it can be scored
+function toolMissing(key) {
+  const tool = DECISION_TOOLS[key];
+  const state = toolState[key];
+  const missing = (tool.fields || []).filter(([field]) => state.values[field] === undefined || state.values[field] === '' || isNaN(Number(state.values[field])))
+    .map(([, label]) => /^[A-Z][a-z]{2,}/.test(label) ? label[0].toLowerCase() + label.slice(1) : label);
+  if (tool.sex && !state.sex) missing.push('sex');
+  return missing;
+}
+
 function toolSummary(key) {
   const tool = DECISION_TOOLS[key];
-  const score = tool.criteria.reduce((sum, [crit, , , points]) => sum + (toolState[key].met.has(crit) ? points : 0), 0);
+  const state = toolState[key];
+  const missing = toolMissing(key);
+  if (missing.length) return `incomplete, ${joinAnd(missing)} not entered`;
+  let score = tool.criteria.reduce((sum, [crit, , , points]) => sum + (state.met.has(crit) ? points : 0), 0);
+  if (tool.score) {
+    const v = {sex: state.sex};
+    tool.fields.forEach(([field]) => { v[field] = Number(state.values[field]); });
+    score += tool.score(v);
+  }
   return tool.result(score);
 }
 
@@ -2627,7 +2764,14 @@ function generateDecisionToolOutput() {
     const tool = DECISION_TOOLS[key];
     const met = tool.criteria.filter(([crit]) => state.met.has(crit)).map(c => c[2]);
     const detail = met.length ? `Positive criteria: ${met.join(', ')}.` : 'No positive criteria.';
-    return `${tool.noteLabel}: ${toolSummary(key)}. ${detail}\n`;
+    if (toolMissing(key).length) return `${tool.noteLabel}: ${toolSummary(key)}.\n`;
+    let values = '';
+    if (tool.fields) {
+      const parts = tool.fields.map(([field, label, unit]) => `${label} ${state.values[field]}${unit ? ' ' + unit : ''}`);
+      if (tool.sex) parts.push(state.sex);
+      values = parts.join(', ') + '. ';
+    }
+    return `${tool.noteLabel}: ${toolSummary(key)}. ${values}${detail}\n`;
   }).join('');
 }
 
@@ -2969,6 +3113,10 @@ function generateOutput() {
   const thyroidText = moduleSection('thyroid');
   if (thyroidText) output += 'Thyroid: ' + thyroidText + '\n';
 
+  // Stigmata of chronic liver disease (GI bleed module)
+  const liverText = moduleSection('liver');
+  if (liverText) output += 'Stigmata of Chronic Liver Disease: ' + liverText + '\n';
+
   // Airway / Angioedema (anaphylaxis module)
   const airwayText = moduleSection('airway');
   if (airwayText) output += 'Airway / Angioedema: ' + airwayText + '\n';
@@ -3063,7 +3211,8 @@ function getComplaintLabel(key) {
     nvd:'Nausea / Vomiting / Diarrhoea',
     joint_pain:'Joint Pain / Arthritis',
     substance:'Substance Use / Intoxication / Withdrawal',
-    abscess:'Abscess / Skin Infection'
+    abscess:'Abscess / Skin Infection',
+    gi_bleed:'GI Bleeding'
   };
   return map[key] || key;
 }
@@ -3195,6 +3344,14 @@ PE: ${peLine} tachypnoea, no hypoxia, no unilateral leg swelling.
 Arterial insufficiency: Pulses present bilaterally, capillary refill normal, no limb pallor or coolness.
 Compartment syndrome: No severe pain out of proportion, no tense compartments, no motor or sensory deficit.
 Necrotising fasciitis: No crepitus, no systemic toxicity, no rapidly progressing erythema with bullae.
+Abnormalities noted above addressed in MDM.`,
+    gi_bleed: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
+Haemorrhagic shock: No tachycardia, hypotension, pallor, diaphoresis, cool peripheries or delayed capillary refill.
+Variceal bleeding / chronic liver disease: No jaundice, ascites, caput medusae, spider naevi or asterixis.
+Brisk upper GI bleed presenting as haematochezia: No haemodynamic instability accompanying rectal bleeding.
+Perforation: No peritonism, guarding or rebound tenderness.
+Aorto-enteric fistula: No scar or history of aortic surgery.
+Coagulopathy: No bruising, petechiae or bleeding from other sites.
 Abnormalities noted above addressed in MDM.`,
     rash: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
 Meningococcal sepsis: No non-blanching purpura, no haemodynamic instability, no meningismus.
@@ -3339,9 +3496,9 @@ function buildModuleHTML(moduleKey, title, sectionDefs) {
         });
         html += `</select></div>`;
       } else {
-        // Normal toggle field
-        examFindings[f.id] = 'normal';
-        html += `<div class="finding-item" id="efi-${f.id}" onclick="toggleExamFindingData('${moduleKey}','${s.key}','${f.id}',this)">
+        // Normal toggle field (f.omit: left out of the note until tapped)
+        examFindings[f.id] = f.omit ? 'omit' : 'normal';
+        html += `<div class="finding-item${f.omit ? ' omit' : ''}" id="efi-${f.id}" onclick="toggleExamFindingData('${moduleKey}','${s.key}','${f.id}',this)">
           <div class="fi-dot"></div>
           <div class="fi-text" id="efit-${f.id}">${f.normal}</div>
         </div>`;
@@ -4725,6 +4882,57 @@ function buildJointPainModule(container) {
     {key:'systemic',        title:'Systemic Signs'}
   ];
   container.innerHTML = buildModuleHTML('joint_pain', 'Joint Pain / Arthritis Exam Findings', secs);
+}
+
+// --- GI BLEEDING ---
+function buildGIBleedModule(container) {
+  window.examData = window.examData || {};
+  window.examData.gi_bleed = {
+    general: [
+      {id:'gi_mental', normal:'Alert and oriented',                          abnormal:'Confused or drowsy, consider hypoperfusion or hepatic encephalopathy'},
+      {id:'gi_pallor', normal:'No pallor or diaphoresis',                    abnormal:'Pale and diaphoretic'},
+      {id:'gi_cap',    normal:'Capillary refill less than 2 seconds',        abnormal:'Capillary refill prolonged (greater than 2 seconds)'},
+      {id:'gi_periph', normal:'Peripheries warm and well perfused',          abnormal:'Peripheries cool or mottled'}
+    ],
+    heent: [
+      {id:'gi_conj',     normal:'No conjunctival pallor',                              abnormal:'Conjunctival pallor'},
+      {id:'gi_icterus',  normal:'No scleral icterus',                                  abnormal:'Scleral icterus present'},
+      {id:'gi_ent',      normal:'No blood in oropharynx or posterior nasopharynx',     abnormal:'Blood in oropharynx or posterior nasopharynx, consider ENT source'},
+      {id:'gi_telang',   normal:'No oral or lip telangiectasia',                       abnormal:'Oral or lip telangiectasia present, consider hereditary haemorrhagic telangiectasia'}
+    ],
+    liver: [
+      {id:'gi_jaundice', normal:'No jaundice',                         abnormal:'Jaundice present'},
+      {id:'gi_spider',   normal:'No spider naevi or palmar erythema',  abnormal:'Spider naevi and/or palmar erythema present'},
+      {id:'gi_asterixis',normal:'No asterixis',                        abnormal:'Asterixis present'},
+      {id:'gi_caput',    normal:'No caput medusae or gynaecomastia',   abnormal:'Caput medusae and/or gynaecomastia present'}
+    ],
+    abdomen: [
+      {id:'gi_tender',  normal:'Abdomen soft and non-tender',              abnormal:'Abdominal tenderness at ___'},
+      {id:'gi_periton', normal:'No guarding or rebound tenderness',        abnormal:'Guarding or rebound tenderness present, consider perforation'},
+      {id:'gi_ascites', normal:'No distension or ascites',                 abnormal:'Abdominal distension or ascites present'},
+      {id:'gi_hsm',     normal:'No hepatosplenomegaly',                    abnormal:'Hepatosplenomegaly present'},
+      {id:'gi_mass',    normal:'No palpable abdominal mass',               abnormal:'Palpable abdominal mass at ___'},
+      {id:'gi_scar',    normal:'No laparotomy or aortic surgery scars',    abnormal:'Surgical scar noted (___), consider aorto-enteric fistula if prior aortic surgery'}
+    ],
+    rectal: [
+      {id:'gi_perianal',  omit:true, normal:'Perianal inspection unremarkable, no external haemorrhoids, fissures or fistulae', abnormal:'Perianal abnormality noted: ___ (haemorrhoids / fissure / fistula)'},
+      {id:'gi_dre_tender',omit:true, normal:'No rectal tenderness',      abnormal:'Rectal tenderness present'},
+      {id:'gi_dre_mass',  omit:true, normal:'No palpable rectal mass',   abnormal:'Palpable rectal mass at ___ cm'},
+      {id:'gi_stool', type:'dropdown', label:'Stool on glove', options:['brown stool','melaena','maroon stool','bright red blood','blood clots','no stool in rectum']}
+    ],
+    skin: [
+      {id:'gi_bruise', normal:'No bruising or petechiae', abnormal:'Bruising or petechiae present, consider coagulopathy'}
+    ]
+  };
+  const secs = [
+    {key:'general', title:'General / Perfusion'},
+    {key:'heent',   title:'HEENT'},
+    {key:'liver',   title:'Stigmata of Chronic Liver Disease'},
+    {key:'abdomen', title:'Abdomen'},
+    {key:'rectal',  title:'Rectal Exam (omitted until tapped)'},
+    {key:'skin',    title:'Skin'}
+  ];
+  container.innerHTML = buildModuleHTML('gi_bleed', 'GI Bleeding Exam Findings', secs);
 }
 
 // --- ABSCESS / SKIN INFECTION ---
