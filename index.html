@@ -445,6 +445,8 @@
   }
   .finding-status.not-complained { background: var(--surface2); border-color: var(--text3); color: var(--text2); }
   .finding-status.complained { background: var(--red); border-color: var(--red); color: white; }
+  .finding-row.omitted .finding-text { text-decoration: line-through; opacity: 0.5; }
+  .ros-pertinent { border-left: 3px solid var(--accent); padding-left: 8px; margin-bottom: 8px; }
 
   .finding-text {
     font-size: 12px;
@@ -759,264 +761,79 @@
 </header>
 
 <div class="tab-bar">
-  <button class="tab active" onclick="showTab('ros')">ROS</button>
-  <button class="tab" onclick="showTab('exam')">Exam</button>
+  <button class="tab active" onclick="showTab('exam')">Assessment</button>
   <button class="tab" onclick="showTab('pocus')">POCUS</button>
   <button class="tab" onclick="showTab('output')">Output</button>
 </div>
 
 <!-- ======================== ROS PANEL ======================== -->
-<div id="panel-ros" class="panel active">
+
+<!-- ======================== EXAM PANEL ======================== -->
+<div id="panel-exam" class="panel active">
 
   <div class="info-box">
-    Toggle systems on to expand findings. Each finding cycles: neutral (not mentioned) → does not complain of → complains of / admits to.
+    Choose the chief complaint first: it loads the pertinent review of systems and the focused exam. ROS: pertinent questions start as NEG; tap for POS, again to omit. Exam: tap once to mark ABNORMAL (orange), twice to OMIT (strikethrough), again to restore NORMAL.
   </div>
 
-  <!-- Default option -->
+  <!-- Complaint Module selector -->
   <div class="section">
     <div class="section-header" onclick="toggleSection(this)">
       <div class="section-title">
-        <div class="section-dot" id="dot-ros-default"></div>
-        ROS Mode
+        <div class="section-dot" id="dot-complaint-module"></div>
+        Chief Complaint
       </div>
       <span class="chevron">▼</span>
     </div>
-    <div class="section-body">
+    <div class="section-body open">
       <div class="field-group">
-        <div class="radio-group" id="ros-mode-group">
-          <div class="radio-btn selected" onclick="setRosMode('focused')" id="ros-mode-focused">Focused (default)</div>
-          <div class="radio-btn" onclick="setRosMode('full')" id="ros-mode-full">Full 14-system</div>
-        </div>
-      </div>
-      <div id="ros-focused-note" style="font-size:16px;color:var(--text2);line-height:1.5;">
-        Output: "A focused review of systems was performed and is negative except as noted in the HPI."
+        <div class="field-label">Select chief complaint</div>
+        <select id="complaint-select" onchange="loadComplaintModule()">
+          <option value="none">-- Basic scaffold only --</option>
+          <option value="chest_pain">Chest Pain</option>
+          <option value="sob">Shortness of Breath</option>
+          <option value="abdo_pain">Abdominal Pain</option>
+          <option value="back_pain">Back Pain</option>
+          <option value="syncope">Syncope / Loss of Consciousness</option>
+          <option value="headache">Headache</option>
+          <option value="ams">Altered Mental Status</option>
+          <option value="trauma">Trauma</option>
+          <option value="stroke">Stroke / Focal Neurological Deficit</option>
+          <option value="uro">Urinary Symptoms / Flank Pain</option>
+          <option value="palp">Palpitations</option>
+          <option value="anaphylaxis">Allergic Reaction / Anaphylaxis</option>
+          <option value="eye">Eye Complaints</option>
+          <option value="neck_pain">Neck Pain</option>
+          <option value="dvt">DVT Rule Out</option>
+          <option value="rash">Rash</option>
+          <option value="abscess">Abscess / Skin Infection</option>
+          <option value="gi_bleed">GI Bleeding</option>
+          <option value="urti">Cold / Flu / URTI</option>
+          <option value="nvd">Nausea / Vomiting / Diarrhoea</option>
+          <option value="joint_pain">Joint Pain / Arthritis</option>
+          <option value="substance">Substance Use / Intoxication / Withdrawal</option>
+        </select>
       </div>
     </div>
   </div>
 
-  <!-- ROS Systems (hidden when focused mode) -->
-  <div id="ros-systems" style="display:none;">
-
-    <!-- Constitutional -->
-    <div class="section" id="sys-constitutional">
-      <div class="section-header" onclick="toggleSection(this)">
-        <div class="section-title">
-          <div class="section-dot" id="dot-constitutional"></div>
-          Constitutional
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div class="toggle" id="toggle-constitutional" onclick="event.stopPropagation();toggleSystem('constitutional')"></div>
-          <span class="chevron">▼</span>
-        </div>
-      </div>
-      <div class="section-body" id="body-constitutional"></div>
+  <!-- Review of systems -->
+  <div class="section">
+    <div class="section-header open" onclick="toggleSection(this)">
+      <div class="section-title"><div class="section-dot active" id="dot-ros"></div>Review of Systems</div>
+      <span class="chevron" style="transform:rotate(180deg)">▼</span>
     </div>
-
-    <!-- Eyes -->
-    <div class="section" id="sys-eyes">
-      <div class="section-header" onclick="toggleSection(this)">
-        <div class="section-title">
-          <div class="section-dot" id="dot-eyes"></div>
-          Eyes
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div class="toggle" id="toggle-eyes" onclick="event.stopPropagation();toggleSystem('eyes')"></div>
-          <span class="chevron">▼</span>
-        </div>
+    <div class="section-body open">
+      <div style="font-size:15px;color:var(--text3);margin-bottom:10px;">Pertinent questions start as NEG: tap for POS, again to omit, again for NEG. Other systems start blank: tap for NEG, then POS, then blank.</div>
+      <div id="ros-pertinent" class="ros-pertinent" style="display:none;"></div>
+      <div class="sub-label" style="margin:12px 0 6px;">Other systems</div>
+      <div id="ros-other-systems"></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;background:var(--surface2);padding:8px 10px;border-radius:8px;">
+        <span style="font-size:15px;">All other systems reviewed and negative except as noted in the HPI</span>
+        <div class="toggle" id="toggle-ros-closing" onclick="toggleRosClosing()"></div>
       </div>
-      <div class="section-body" id="body-eyes"></div>
     </div>
-
-    <!-- ENT -->
-    <div class="section" id="sys-ent">
-      <div class="section-header" onclick="toggleSection(this)">
-        <div class="section-title">
-          <div class="section-dot" id="dot-ent"></div>
-          ENT
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div class="toggle" id="toggle-ent" onclick="event.stopPropagation();toggleSystem('ent')"></div>
-          <span class="chevron">▼</span>
-        </div>
-      </div>
-      <div class="section-body" id="body-ent"></div>
-    </div>
-
-    <!-- Cardiovascular -->
-    <div class="section" id="sys-cardiovascular">
-      <div class="section-header" onclick="toggleSection(this)">
-        <div class="section-title">
-          <div class="section-dot" id="dot-cardiovascular"></div>
-          Cardiovascular
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div class="toggle" id="toggle-cardiovascular" onclick="event.stopPropagation();toggleSystem('cardiovascular')"></div>
-          <span class="chevron">▼</span>
-        </div>
-      </div>
-      <div class="section-body" id="body-cardiovascular"></div>
-    </div>
-
-    <!-- Respiratory -->
-    <div class="section" id="sys-respiratory">
-      <div class="section-header" onclick="toggleSection(this)">
-        <div class="section-title">
-          <div class="section-dot" id="dot-respiratory"></div>
-          Respiratory
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div class="toggle" id="toggle-respiratory" onclick="event.stopPropagation();toggleSystem('respiratory')"></div>
-          <span class="chevron">▼</span>
-        </div>
-      </div>
-      <div class="section-body" id="body-respiratory"></div>
-    </div>
-
-    <!-- Gastrointestinal -->
-    <div class="section" id="sys-gi">
-      <div class="section-header" onclick="toggleSection(this)">
-        <div class="section-title">
-          <div class="section-dot" id="dot-gi"></div>
-          Gastrointestinal
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div class="toggle" id="toggle-gi" onclick="event.stopPropagation();toggleSystem('gi')"></div>
-          <span class="chevron">▼</span>
-        </div>
-      </div>
-      <div class="section-body" id="body-gi"></div>
-    </div>
-
-    <!-- Genitourinary -->
-    <div class="section" id="sys-gu">
-      <div class="section-header" onclick="toggleSection(this)">
-        <div class="section-title">
-          <div class="section-dot" id="dot-gu"></div>
-          Genitourinary
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div class="toggle" id="toggle-gu" onclick="event.stopPropagation();toggleSystem('gu')"></div>
-          <span class="chevron">▼</span>
-        </div>
-      </div>
-      <div class="section-body" id="body-gu"></div>
-    </div>
-
-    <!-- Musculoskeletal -->
-    <div class="section" id="sys-msk">
-      <div class="section-header" onclick="toggleSection(this)">
-        <div class="section-title">
-          <div class="section-dot" id="dot-msk"></div>
-          Musculoskeletal
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div class="toggle" id="toggle-msk" onclick="event.stopPropagation();toggleSystem('msk')"></div>
-          <span class="chevron">▼</span>
-        </div>
-      </div>
-      <div class="section-body" id="body-msk"></div>
-    </div>
-
-    <!-- Skin -->
-    <div class="section" id="sys-skin">
-      <div class="section-header" onclick="toggleSection(this)">
-        <div class="section-title">
-          <div class="section-dot" id="dot-skin"></div>
-          Skin / Integumentary
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div class="toggle" id="toggle-skin" onclick="event.stopPropagation();toggleSystem('skin')"></div>
-          <span class="chevron">▼</span>
-        </div>
-      </div>
-      <div class="section-body" id="body-skin"></div>
-    </div>
-
-    <!-- Neurological -->
-    <div class="section" id="sys-neuro">
-      <div class="section-header" onclick="toggleSection(this)">
-        <div class="section-title">
-          <div class="section-dot" id="dot-neuro"></div>
-          Neurological
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div class="toggle" id="toggle-neuro" onclick="event.stopPropagation();toggleSystem('neuro')"></div>
-          <span class="chevron">▼</span>
-        </div>
-      </div>
-      <div class="section-body" id="body-neuro"></div>
-    </div>
-
-    <!-- Psychiatric -->
-    <div class="section" id="sys-psych">
-      <div class="section-header" onclick="toggleSection(this)">
-        <div class="section-title">
-          <div class="section-dot" id="dot-psych"></div>
-          Psychiatric
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div class="toggle" id="toggle-psych" onclick="event.stopPropagation();toggleSystem('psych')"></div>
-          <span class="chevron">▼</span>
-        </div>
-      </div>
-      <div class="section-body" id="body-psych"></div>
-    </div>
-
-    <!-- Endocrine -->
-    <div class="section" id="sys-endo">
-      <div class="section-header" onclick="toggleSection(this)">
-        <div class="section-title">
-          <div class="section-dot" id="dot-endo"></div>
-          Endocrine
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div class="toggle" id="toggle-endo" onclick="event.stopPropagation();toggleSystem('endo')"></div>
-          <span class="chevron">▼</span>
-        </div>
-      </div>
-      <div class="section-body" id="body-endo"></div>
-    </div>
-
-    <!-- Hematologic / Lymphatic -->
-    <div class="section" id="sys-heme">
-      <div class="section-header" onclick="toggleSection(this)">
-        <div class="section-title">
-          <div class="section-dot" id="dot-heme"></div>
-          Hematologic / Lymphatic
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div class="toggle" id="toggle-heme" onclick="event.stopPropagation();toggleSystem('heme')"></div>
-          <span class="chevron">▼</span>
-        </div>
-      </div>
-      <div class="section-body" id="body-heme"></div>
-    </div>
-
-    <!-- Allergic / Immunologic -->
-    <div class="section" id="sys-allergy">
-      <div class="section-header" onclick="toggleSection(this)">
-        <div class="section-title">
-          <div class="section-dot" id="dot-allergy"></div>
-          Allergic / Immunologic
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div class="toggle" id="toggle-allergy" onclick="event.stopPropagation();toggleSystem('allergy')"></div>
-          <span class="chevron">▼</span>
-        </div>
-      </div>
-      <div class="section-body" id="body-allergy"></div>
-    </div>
-
-  </div><!-- end ros-systems -->
-
-</div><!-- end ros panel -->
-
-<!-- ======================== EXAM PANEL ======================== -->
-<div id="panel-exam" class="panel">
-
-  <div class="info-box">
-    The basic scaffold is always included. Select a complaint module to add focused exam elements. Tap once: mark ABNORMAL (orange). Tap twice: OMIT from note (strikethrough). Tap again: restore NORMAL.
   </div>
+
 
   <!-- Patient descriptors -->
   <div class="section">
@@ -1049,7 +866,7 @@
         </div>
         <div class="vital-field">
           <label>Sex</label>
-          <select id="pt-sex" onchange="markExamDirty()">
+          <select id="pt-sex" onchange="applyPertinentROS();markExamDirty()">
             <option value="male">Male</option>
             <option value="female">Female</option>
             <option value="person">Person</option>
@@ -1125,47 +942,6 @@
             <option value="non-rebreather mask">NRB mask</option>
           </select>
         </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Complaint Module selector -->
-  <div class="section">
-    <div class="section-header" onclick="toggleSection(this)">
-      <div class="section-title">
-        <div class="section-dot" id="dot-complaint-module"></div>
-        Complaint Module
-      </div>
-      <span class="chevron">▼</span>
-    </div>
-    <div class="section-body open">
-      <div class="field-group">
-        <div class="field-label">Select complaint</div>
-        <select id="complaint-select" onchange="loadComplaintModule()">
-          <option value="none">-- Basic scaffold only --</option>
-          <option value="chest_pain">Chest Pain</option>
-          <option value="sob">Shortness of Breath</option>
-          <option value="abdo_pain">Abdominal Pain</option>
-          <option value="back_pain">Back Pain</option>
-          <option value="syncope">Syncope / Loss of Consciousness</option>
-          <option value="headache">Headache</option>
-          <option value="ams">Altered Mental Status</option>
-          <option value="trauma">Trauma</option>
-          <option value="stroke">Stroke / Focal Neurological Deficit</option>
-          <option value="uro">Urinary Symptoms / Flank Pain</option>
-          <option value="palp">Palpitations</option>
-          <option value="anaphylaxis">Allergic Reaction / Anaphylaxis</option>
-          <option value="eye">Eye Complaints</option>
-          <option value="neck_pain">Neck Pain</option>
-          <option value="dvt">DVT Rule Out</option>
-          <option value="rash">Rash</option>
-          <option value="abscess">Abscess / Skin Infection</option>
-          <option value="gi_bleed">GI Bleeding</option>
-          <option value="urti">Cold / Flu / URTI</option>
-          <option value="nvd">Nausea / Vomiting / Diarrhoea</option>
-          <option value="joint_pain">Joint Pain / Arthritis</option>
-          <option value="substance">Substance Use / Intoxication / Withdrawal</option>
-        </select>
       </div>
     </div>
   </div>
@@ -1372,11 +1148,11 @@
 const ROS_SYSTEMS = {
   constitutional: {
     label: 'Constitutional',
-    findings: ['fever','chills','night sweats','fatigue','unintentional weight loss','unintentional weight gain','malaise','loss of appetite','rigors','heat or cold intolerance']
+    findings: ['fever','chills','night sweats','fatigue','unintentional weight loss','unintentional weight gain','malaise','loss of appetite','rigors','heat or cold intolerance','diaphoresis']
   },
   eyes: {
     label: 'Eyes',
-    findings: ['visual changes','blurred vision','eye pain','photophobia','eye discharge','eye redness','floaters or flashes','icteric sclera or yellowing of whites of eyes'],
+    findings: ['visual changes','blurred vision','eye pain','photophobia','eye discharge','eye redness','floaters or flashes','icteric sclera or yellowing of whites of eyes','foreign body sensation'],
     detailedFindings: {
       'double vision': {
         type: 'select',
@@ -1390,11 +1166,11 @@ const ROS_SYSTEMS = {
   },
   ent: {
     label: 'ENT',
-    findings: ['sore throat','nasal congestion','rhinorrhoea','ear pain','hearing loss','tinnitus','epistaxis','hoarseness','dysphagia','odynophagia','mouth sores','dental pain','facial pain or pressure']
+    findings: ['sore throat','nasal congestion','rhinorrhoea','ear pain','hearing loss','tinnitus','epistaxis','hoarseness','dysphagia','odynophagia','mouth sores','dental pain','facial pain or pressure','throat tightness']
   },
   cardiovascular: {
     label: 'Cardiovascular',
-    findings: ['palpitations','syncope or near-syncope','exertional dyspnea','orthopnoea','paroxysmal nocturnal dyspnoea','claudication'],
+    findings: ['palpitations','syncope or near-syncope','exertional dyspnea','orthopnoea','paroxysmal nocturnal dyspnoea','claudication','pain radiating to arm, jaw or back'],
     detailedFindings: {
       'chest pain': {
         type: 'mixed',
@@ -1439,7 +1215,7 @@ const ROS_SYSTEMS = {
   gi: {
     label: 'Gastrointestinal',
     order: ['abdominal pain','nausea','vomiting','diarrhoea','constipation','abdominal bloating','dysphagia','heartburn or reflux','rectal bleeding','change in bowel habit','loss of appetite'],
-    findings: ['nausea','constipation','abdominal bloating','dysphagia','heartburn or reflux','loss of appetite'],
+    findings: ['nausea','constipation','abdominal bloating','dysphagia','heartburn or reflux','loss of appetite','faecal incontinence','unable to tolerate oral fluids','haematemesis or coffee-ground vomiting','melaena or black stools'],
     detailedFindings: {
       'abdominal pain': {
         type: 'mixed',
@@ -1477,7 +1253,7 @@ const ROS_SYSTEMS = {
   },
   gu: {
     label: 'Genitourinary',
-    findings: ['dysuria','haematuria','urinary frequency','urinary urgency','urinary incontinence','suprapubic pain','nocturia','difficulty voiding'],
+    findings: ['dysuria','haematuria','urinary frequency','urinary urgency','urinary incontinence','suprapubic pain','nocturia','difficulty voiding','reduced urine output'],
     detailedFindings: {
       'flank pain': {
         type: 'mixed',
@@ -1511,7 +1287,7 @@ const ROS_SYSTEMS = {
   },
   msk: {
     label: 'Musculoskeletal',
-    findings: ['neck pain','muscle weakness','limited range of motion','bone pain','gait difficulty'],
+    findings: ['neck pain','muscle weakness','limited range of motion','bone pain','gait difficulty','neck stiffness'],
     detailedFindings: {
       'back pain': {
         type: 'mixed',
@@ -1542,7 +1318,7 @@ const ROS_SYSTEMS = {
   },
   skin: {
     label: 'Skin / Integumentary',
-    findings: ['rash','urticaria or hives','pruritus or itching','skin lesions','bruising or ecchymoses','wound or laceration','alopecia or hair loss','nail changes','jaundice or icterus'],
+    findings: ['rash','urticaria or hives','pruritus or itching','skin lesions','bruising or ecchymoses','wound or laceration','alopecia or hair loss','nail changes','jaundice or icterus','skin pain or tenderness','blistering or skin peeling','spreading redness','discharge or drainage from the area'],
     detailedFindings: {
       'skin colour change': {
         type: 'select',
@@ -1552,7 +1328,7 @@ const ROS_SYSTEMS = {
   },
   neuro: {
     label: 'Neurological',
-    findings: ['headache','dizziness or vertigo','presyncope','syncope','numbness or paraesthesia','limb weakness','speech difficulty','visual disturbance','tremor','seizures','confusion or cognitive change','memory loss','balance problems','gait instability','facial droop']
+    findings: ['headache','dizziness or vertigo','presyncope','syncope','numbness or paraesthesia','limb weakness','speech difficulty','visual disturbance','tremor','seizures','confusion or cognitive change','memory loss','balance problems','gait instability','facial droop','saddle anaesthesia','tongue biting','loss of consciousness']
   },
   psych: {
     label: 'Psychiatric',
@@ -1581,11 +1357,173 @@ const ROS_SYSTEMS = {
   }
 };
 
+// Pertinent ROS per chief complaint. Each entry: [system key, finding, optional 'F' or 'M' for sex-specific items].
+// Written as {system: ['finding', 'finding|F', ...]}; system order is the display order.
+function rosGroup(groups) {
+  return Object.entries(groups).flatMap(([sys, items]) => items.map(item => {
+    const [finding, sex] = item.split('|');
+    return sex ? [sys, finding, sex] : [sys, finding];
+  }));
+}
+
+const COMPLAINT_ROS = {
+  chest_pain: rosGroup({
+    cardiovascular: ['exertional chest pain','pain radiating to arm, jaw or back','palpitations','syncope or near-syncope','orthopnoea','paroxysmal nocturnal dyspnoea','leg swelling or oedema'],
+    respiratory: ['shortness of breath','cough','haemoptysis','pleuritic chest pain'],
+    constitutional: ['fever','diaphoresis'],
+    gi: ['nausea','heartburn or reflux']
+  }),
+  sob: rosGroup({
+    respiratory: ['cough','productive cough','haemoptysis','wheezing','stridor','pleuritic chest pain'],
+    cardiovascular: ['chest pain','palpitations','orthopnoea','paroxysmal nocturnal dyspnoea','leg swelling or oedema'],
+    constitutional: ['fever','chills']
+  }),
+  abdo_pain: rosGroup({
+    gi: ['nausea','vomiting','diarrhoea','constipation','rectal bleeding','abdominal bloating','loss of appetite'],
+    gu: ['dysuria','haematuria','vaginal bleeding (abnormal)|F','vaginal discharge|F','testicular pain|M'],
+    constitutional: ['fever','chills'],
+    cardiovascular: ['chest pain']
+  }),
+  back_pain: rosGroup({
+    neuro: ['limb weakness','numbness or paraesthesia','saddle anaesthesia'],
+    gu: ['urinary incontinence','difficulty voiding','dysuria','haematuria','flank pain'],
+    gi: ['faecal incontinence','abdominal pain'],
+    constitutional: ['fever','unintentional weight loss','night sweats'],
+    msk: ['gait difficulty']
+  }),
+  syncope: rosGroup({
+    cardiovascular: ['palpitations','chest pain'],
+    respiratory: ['shortness of breath'],
+    neuro: ['headache','dizziness or vertigo','seizures','tongue biting','confusion or cognitive change','limb weakness','speech difficulty'],
+    gu: ['urinary incontinence','vaginal bleeding (abnormal)|F'],
+    gi: ['rectal bleeding']
+  }),
+  headache: rosGroup({
+    neuro: ['limb weakness','numbness or paraesthesia','speech difficulty','confusion or cognitive change','seizures','balance problems'],
+    eyes: ['visual changes','double vision','photophobia'],
+    constitutional: ['fever'],
+    msk: ['neck stiffness'],
+    gi: ['nausea','vomiting']
+  }),
+  ams: rosGroup({
+    constitutional: ['fever'],
+    neuro: ['headache','seizures','limb weakness','speech difficulty','facial droop'],
+    respiratory: ['cough','shortness of breath'],
+    gu: ['dysuria'],
+    gi: ['vomiting','diarrhoea'],
+    psych: ['auditory hallucinations','visual hallucinations','substance use concerns']
+  }),
+  trauma: rosGroup({
+    neuro: ['loss of consciousness','headache','confusion or cognitive change','numbness or paraesthesia','limb weakness'],
+    eyes: ['visual changes'],
+    msk: ['neck pain','back pain'],
+    cardiovascular: ['chest pain'],
+    respiratory: ['shortness of breath'],
+    gi: ['abdominal pain','vomiting'],
+    gu: ['haematuria']
+  }),
+  stroke: rosGroup({
+    neuro: ['facial droop','speech difficulty','limb weakness','numbness or paraesthesia','balance problems','dizziness or vertigo','headache','confusion or cognitive change','seizures'],
+    eyes: ['vision loss','double vision'],
+    ent: ['dysphagia'],
+    cardiovascular: ['palpitations','chest pain']
+  }),
+  uro: rosGroup({
+    gu: ['dysuria','urinary frequency','urinary urgency','haematuria','suprapubic pain','flank pain','difficulty voiding','urethral discharge|M','vaginal discharge|F','testicular pain|M'],
+    constitutional: ['fever','chills'],
+    gi: ['nausea','vomiting']
+  }),
+  palp: rosGroup({
+    cardiovascular: ['chest pain','syncope or near-syncope','exertional dyspnea'],
+    respiratory: ['shortness of breath'],
+    neuro: ['dizziness or vertigo','presyncope'],
+    endo: ['heat or cold intolerance','excessive sweating'],
+    constitutional: ['unintentional weight loss'],
+    psych: ['anxiety','substance use concerns']
+  }),
+  anaphylaxis: rosGroup({
+    skin: ['rash','urticaria or hives','pruritus or itching'],
+    allergy: ['angioedema'],
+    ent: ['throat tightness','hoarseness','dysphagia'],
+    respiratory: ['shortness of breath','wheezing','stridor'],
+    gi: ['nausea','vomiting','abdominal pain'],
+    neuro: ['presyncope']
+  }),
+  eye: rosGroup({
+    eyes: ['eye pain','eye redness','eye discharge','photophobia','blurred vision','vision loss','double vision','floaters or flashes','foreign body sensation'],
+    neuro: ['headache'],
+    gi: ['nausea']
+  }),
+  neck_pain: rosGroup({
+    msk: ['neck stiffness','limited range of motion'],
+    neuro: ['numbness or paraesthesia','limb weakness','headache','gait instability','dizziness or vertigo'],
+    constitutional: ['fever','unintentional weight loss','night sweats'],
+    ent: ['sore throat','dysphagia'],
+    gu: ['urinary incontinence']
+  }),
+  dvt: rosGroup({
+    respiratory: ['shortness of breath','pleuritic chest pain','haemoptysis'],
+    cardiovascular: ['chest pain','palpitations','syncope or near-syncope'],
+    heme: ['blood clot history'],
+    skin: ['skin colour change'],
+    constitutional: ['fever','unintentional weight loss']
+  }),
+  rash: rosGroup({
+    skin: ['pruritus or itching','skin pain or tenderness','blistering or skin peeling','urticaria or hives'],
+    ent: ['mouth sores'],
+    eyes: ['eye redness'],
+    allergy: ['angioedema'],
+    constitutional: ['fever','malaise'],
+    msk: ['joint pain'],
+    respiratory: ['shortness of breath'],
+    heme: ['petechiae or purpura']
+  }),
+  urti: rosGroup({
+    ent: ['sore throat','nasal congestion','rhinorrhoea','ear pain','odynophagia','hoarseness','facial pain or pressure'],
+    respiratory: ['cough','shortness of breath','wheezing'],
+    constitutional: ['fever','chills'],
+    msk: ['muscle aches or myalgia'],
+    neuro: ['headache']
+  }),
+  nvd: rosGroup({
+    gi: ['nausea','vomiting','diarrhoea','abdominal pain','rectal bleeding','unable to tolerate oral fluids'],
+    gu: ['reduced urine output'],
+    constitutional: ['fever','chills'],
+    neuro: ['presyncope','headache']
+  }),
+  joint_pain: rosGroup({
+    msk: ['joint swelling','joint stiffness','muscle aches or myalgia','limited range of motion'],
+    constitutional: ['fever','chills'],
+    skin: ['rash'],
+    eyes: ['eye redness'],
+    gu: ['dysuria','urethral discharge|M','vaginal discharge|F'],
+    gi: ['diarrhoea']
+  }),
+  substance: rosGroup({
+    psych: ['suicidal ideation','homicidal ideation','self-harm','depression or low mood','anxiety','agitation','auditory hallucinations','visual hallucinations'],
+    neuro: ['seizures','tremor'],
+    cardiovascular: ['chest pain','palpitations'],
+    gi: ['nausea','vomiting']
+  }),
+  abscess: rosGroup({
+    constitutional: ['fever','chills','rigors'],
+    skin: ['spreading redness','discharge or drainage from the area'],
+    heme: ['lymph node swelling'],
+    endo: ['polydipsia (excess thirst)','polyuria (excess urination)'],
+    psych: ['substance use concerns']
+  }),
+  gi_bleed: rosGroup({
+    gi: ['haematemesis or coffee-ground vomiting','melaena or black stools','rectal bleeding','abdominal pain','heartburn or reflux','change in bowel habit'],
+    cardiovascular: ['syncope or near-syncope','palpitations','chest pain'],
+    respiratory: ['shortness of breath'],
+    constitutional: ['unintentional weight loss','fatigue'],
+    heme: ['easy bruising']
+  })
+};
+
 // State: for each finding, 0=neutral, 1=does not complain of, 2=complains of/admits to
 const rosState = {};
-const rosSystems = {};  // true = included in full ROS
 const rosDetailState = {};  // for detailed findings: {sysKey: {finding: {field: value}}}
-let rosMode = 'focused';
 
 // Exam state
 let synthesisEnabled = false;
@@ -1603,45 +1541,227 @@ window.addEventListener('DOMContentLoaded', () => {
   initExamSectionToggles();
 });
 
-function initROS() {
-  Object.keys(ROS_SYSTEMS).forEach(sysKey => {
-    rosSystems[sysKey] = false;
-    rosState[sysKey] = {};
-    rosDetailState[sysKey] = {};
-    ROS_SYSTEMS[sysKey].findings.forEach(f => {
-      rosState[sysKey][f] = 0;
-    });
-    // Initialize detailed findings
-    if (ROS_SYSTEMS[sysKey].detailedFindings) {
-      Object.keys(ROS_SYSTEMS[sysKey].detailedFindings).forEach(f => {
-        rosState[sysKey][f] = 0;
-        rosDetailState[sysKey][f] = {};
-      });
-    }
-    buildSystemBody(sysKey);
-  });
+// ============================================================
+// REVIEW OF SYSTEMS
+// ============================================================
+// rosState[sys][finding]: 0 = blank / omitted, 1 = does not complain of, 2 = complains of.
+// A finding can be drawn twice (pertinent list and Other systems); both rows share rosState.
+
+let rosClosingEnabled = false;
+const NEXT_ROS_STATE = { pertinent: {1:2, 2:0, 0:1}, other: {0:1, 1:2, 2:0} };
+const ROS_INPUT_STYLE = 'width:100%;padding:6px;font-size:15px;border-radius:4px;border:1px solid var(--border);background:var(--surface);color:var(--text);';
+
+function escAttr(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 
+function sysFindings(sysKey) {
+  const sys = ROS_SYSTEMS[sysKey];
+  return [...sys.findings, ...Object.keys(sys.detailedFindings || {})];
+}
+
+function rosElements(sysKey, finding, selector) {
+  return [...document.querySelectorAll(selector)].filter(el => el.dataset.sys === sysKey && el.dataset.finding === finding);
+}
+
+function initROS() {
+  let html = '';
+  Object.entries(ROS_SYSTEMS).forEach(([sysKey, sys]) => {
+    rosState[sysKey] = {};
+    rosDetailState[sysKey] = {};
+    sysFindings(sysKey).forEach(f => { rosState[sysKey][f] = 0; });
+    html += `<div class="section" id="sys-${sysKey}">
+      <div class="section-header" onclick="toggleSection(this)">
+        <div class="section-title"><div class="section-dot" id="dot-${sysKey}"></div>${sys.label}</div>
+        <span class="chevron">▼</span>
+      </div>
+      <div class="section-body">${sysFindings(sysKey).map(f => rosRowHTML(sysKey, f, 'other')).join('')}</div>
+    </div>`;
+  });
+  document.getElementById('ros-other-systems').innerHTML = html;
+}
+
+function rosRowHTML(sysKey, finding, ctx) {
+  const detail = (ROS_SYSTEMS[sysKey].detailedFindings || {})[finding];
+  const data = `data-sys="${sysKey}" data-finding="${escAttr(finding)}"`;
+  let html = `<div class="finding-row" ${data} data-ctx="${ctx}" onclick="tapRosFinding(this)">
+    <div class="finding-status">–</div>
+    <div style="flex:1;"><div class="finding-text">${capitalizeFirst(finding)}</div>`;
+  if (detail) {
+    const fields = detail.type === 'select' ? [{name:'select', type:'select', options:detail.options, hideLabel:true}]
+      : detail.type === 'multi-dropdown' ? [{name:'details', type:'chips', options:detail.options, hideLabel:true}]
+      : detail.type === 'fields' ? detail.fields.map(name => ({name, type:'text'}))
+      : detail.fields || [];
+    html += `<div class="ros-detail" onclick="event.stopPropagation()" style="display:none;margin-top:6px;padding:8px;background:var(--surface2);border-radius:6px;">`;
+    fields.forEach(fd => {
+      const fdata = `${data} data-field="${escAttr(fd.name)}"`;
+      html += `<div style="margin-bottom:6px;">`;
+      if (!fd.hideLabel) html += `<label style="font-size:14px;color:var(--text2);display:block;margin-bottom:2px;">${capitalizeFirst(fd.name)}:</label>`;
+      if (fd.type === 'select') {
+        html += `<select ${fdata} onchange="setRosDetail(this, this.value)" style="${ROS_INPUT_STYLE}"><option value="">-- Select --</option>`
+          + fd.options.map(o => `<option value="${escAttr(o)}">${capitalizeFirst(o)}</option>`).join('') + `</select>`;
+      } else if (fd.type === 'text') {
+        html += `<input type="text" ${fdata} onchange="setRosDetail(this, this.value)" placeholder="Enter ${escAttr(fd.name)}" style="${ROS_INPUT_STYLE}">`;
+      } else if (fd.type === 'chips') {
+        html += `<div class="chip-list" ${fdata}>`
+          + fd.options.map(o => `<div class="chip" data-value="${escAttr(o)}" onclick="toggleRosDetailChip(this)">${capitalizeFirst(o)}</div>`).join('') + `</div>`;
+      }
+      html += `</div>`;
+    });
+    html += `</div>`;
+  }
+  return html + `</div></div>`;
+}
+
+function tapRosFinding(row) {
+  const {sys, finding, ctx} = row.dataset;
+  rosState[sys][finding] = NEXT_ROS_STATE[ctx][rosState[sys][finding]];
+  paintRosFinding(sys, finding);
+  markExamDirty();
+}
+
+// Redraw every copy of a finding (status, omitted style, detail panel and detail values) from state
+function paintRosFinding(sys, finding) {
+  const state = rosState[sys][finding];
+  rosElements(sys, finding, '.finding-row').forEach(row => {
+    const status = row.querySelector('.finding-status');
+    status.textContent = state === 2 ? 'POS' : state === 1 ? 'NEG' : '–';
+    status.className = 'finding-status' + (state === 2 ? ' complained' : state === 1 ? ' not-complained' : '');
+    row.classList.toggle('omitted', state === 0 && row.dataset.ctx === 'pertinent');
+    const detail = row.querySelector('.ros-detail');
+    if (detail) detail.style.display = state === 2 ? 'block' : 'none';
+  });
+  const details = rosDetailState[sys][finding] || {};
+  rosElements(sys, finding, '[data-field]').forEach(el => {
+    const value = details[el.dataset.field] || '';
+    if (el.classList.contains('chip-list')) {
+      const chosen = value ? value.split(', ') : [];
+      el.querySelectorAll('.chip').forEach(c => c.classList.toggle('selected', chosen.includes(c.dataset.value)));
+    } else {
+      el.value = value;
+    }
+  });
+  updateSystemDot(sys);
+}
+
+function clearRosFinding(sys, finding) {
+  rosState[sys][finding] = 0;
+  delete rosDetailState[sys][finding];
+  paintRosFinding(sys, finding);
+}
+
+function setRosDetail(el, value) {
+  const {sys, finding, field} = el.dataset;
+  if (!rosDetailState[sys][finding]) rosDetailState[sys][finding] = {};
+  rosDetailState[sys][finding][field] = value;
+  paintRosFinding(sys, finding);
+  markExamDirty();
+}
+
+function toggleRosDetailChip(chip) {
+  chip.classList.toggle('selected');
+  const list = chip.parentElement;
+  setRosDetail(list, [...list.querySelectorAll('.chip.selected')].map(c => c.dataset.value).join(', '));
+}
+
+function updateSystemDot(sys) {
+  const states = Object.values(rosState[sys]);
+  updateDot('dot-' + sys, states.includes(2) ? 'complained' : states.includes(1) ? 'active' : 'off');
+}
+
+function toggleRosClosing() {
+  rosClosingEnabled = !rosClosingEnabled;
+  document.getElementById('toggle-ros-closing').classList.toggle('on', rosClosingEnabled);
+  markExamDirty();
+}
+
+function resetROS() {
+  Object.keys(ROS_SYSTEMS).forEach(sys => {
+    Object.keys(rosState[sys]).forEach(f => { rosState[sys][f] = 0; });
+    rosDetailState[sys] = {};
+  });
+  rosClosingEnabled = false;
+  document.getElementById('toggle-ros-closing').classList.remove('on');
+  pertinentKeys = [];
+  renderPertinentROS('none', []);
+}
+
+function generateROSOutput() {
+  const lines = [];
+  Object.entries(ROS_SYSTEMS).forEach(([sysKey, sys]) => {
+    const complained = [];
+    const denied = [];
+    Object.entries(rosState[sysKey]).forEach(([finding, state]) => {
+      if (state === 2) {
+        const details = Object.values(rosDetailState[sysKey][finding] || {}).filter(Boolean);
+        complained.push(details.length ? `${finding} (${details.join(', ')})` : finding);
+      } else if (state === 1) {
+        denied.push(finding);
+      }
+    });
+    if (!complained.length && !denied.length) return;
+    const parts = [];
+    if (complained.length) parts.push('patient complains of ' + joinAnd(complained) + '.');
+    if (denied.length) parts.push('Patient does not complain of ' + joinAnd(denied) + '.');
+    lines.push(sys.label + ': ' + parts.join(' '));
+  });
+  if (!lines.length && !rosClosingEnabled) return '';
+  let text = 'REVIEW OF SYSTEMS\n' + '-'.repeat(40) + '\n';
+  if (lines.length) text += 'Review of systems is notable for: ' + lines.join(' ') + '\n';
+  if (rosClosingEnabled) text += 'All other systems reviewed and negative except as noted in the HPI.\n';
+  return text;
+}
+
+let pertinentKeys = [];   // 'sys|finding' for each item currently preloaded for the chief complaint
+
+// The complaint's pertinent entries that apply to the current sex ('person' gets both)
+function pertinentFor(complaint) {
+  const sex = document.getElementById('pt-sex').value;
+  return (COMPLAINT_ROS[complaint] || []).filter(([, , only]) =>
+    !only || sex === 'person' || (only === 'F' ? sex === 'female' : sex === 'male'));
+}
+
+// Preload the chief complaint's pertinent ROS. Items that drop out are cleared;
+// items that stay keep their answers; new items start as "does not complain of" unless already answered.
+function applyPertinentROS() {
+  const complaint = document.getElementById('complaint-select').value;
+  const items = pertinentFor(complaint);
+  const next = items.map(([sys, f]) => sys + '|' + f);
+  pertinentKeys.filter(k => !next.includes(k)).forEach(k => {
+    const [sys, f] = k.split('|');
+    clearRosFinding(sys, f);
+  });
+  items.forEach(([sys, f]) => {
+    if (!pertinentKeys.includes(sys + '|' + f) && rosState[sys][f] === 0) rosState[sys][f] = 1;
+  });
+  pertinentKeys = next;
+  renderPertinentROS(complaint, items);
+}
+
+function renderPertinentROS(complaint, items) {
+  const box = document.getElementById('ros-pertinent');
+  if (!items.length) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+  } else {
+    const groups = {};
+    items.forEach(([sys, f]) => { (groups[sys] = groups[sys] || []).push(f); });
+    box.style.display = 'block';
+    box.innerHTML = `<div class="sub-label" style="margin-bottom:6px;">Pertinent ROS for ${getComplaintLabel(complaint)}</div>`
+      + Object.entries(groups).map(([sys, findings]) => `<div class="exam-findings-sub">
+          <div class="sub-label">${ROS_SYSTEMS[sys].label}</div>
+          ${findings.map(f => rosRowHTML(sys, f, 'pertinent')).join('')}
+        </div>`).join('');
+  }
+  Object.keys(ROS_SYSTEMS).forEach(sys => sysFindings(sys).forEach(f => paintRosFinding(sys, f)));
+}
 // ============================================================
 // UI HELPERS
 // ============================================================
 
 function showTab(name) {
-  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  document.getElementById('panel-' + name).classList.add('active');
-  
-  // Find and activate the clicked tab button
-  const tabs = document.querySelectorAll('.tab');
-  tabs.forEach(tab => {
-    if (tab.textContent.toLowerCase().includes(name.toLowerCase()) || 
-        (name === 'ros' && tab.textContent === 'ROS') ||
-        (name === 'exam' && tab.textContent === 'Exam') ||
-        (name === 'pocus' && tab.textContent === 'POCUS') ||
-        (name === 'output' && tab.textContent === 'Output')) {
-      tab.classList.add('active');
-    }
-  });
+  document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + name));
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.getAttribute('onclick') === `showTab('${name}')`));
 }
 
 function toggleSection(header) {
@@ -1677,154 +1797,6 @@ function updateAgeDescriptor() {
 // ============================================================
 // ROS LOGIC
 // ============================================================
-
-function setRosMode(mode) {
-  rosMode = mode;
-  document.querySelectorAll('#ros-mode-group .radio-btn').forEach(b => b.classList.remove('selected'));
-  document.getElementById('ros-mode-' + mode).classList.add('selected');
-  document.getElementById('ros-systems').style.display = (mode === 'full') ? 'block' : 'none';
-  const note = document.getElementById('ros-focused-note');
-  note.style.display = (mode === 'focused') ? 'block' : 'none';
-  updateDot('dot-ros-default', mode === 'full' ? 'partial' : 'active');
-}
-
-function toggleSystem(sysKey) {
-  const isOn = !rosSystems[sysKey];
-  rosSystems[sysKey] = isOn;
-  const t = document.getElementById('toggle-' + sysKey);
-  if (isOn) t.classList.add('on'); else t.classList.remove('on');
-  updateSystemDot(sysKey);
-}
-
-function buildSystemBody(sysKey) {
-  const body = document.getElementById('body-' + sysKey);
-  if (!body) return;
-  const sys = ROS_SYSTEMS[sysKey];
-  let html = '<div style="font-size:16px;color:var(--text3);margin-bottom:8px;">Tap finding to cycle: neutral → does not complain of → complains of/admits to</div>';
-
-  // Render findings in explicit order if provided, else simple findings followed by detailed findings
-  const order = sys.order || [...sys.findings, ...(sys.detailedFindings ? Object.keys(sys.detailedFindings) : [])];
-
-  order.forEach(f => {
-    const detail = sys.detailedFindings && sys.detailedFindings[f];
-    const fid = f.replace(/\s+/g,'-').replace(/[^a-z0-9-]/gi,'');
-
-    if (!detail) {
-      html += `<div class="finding-row" onclick="cycleRosFinding('${sysKey}','${f.replace(/'/g,"\\'")}',this)" id="row-${sysKey}-${fid}">
-      <div class="finding-status" id="status-${sysKey}-${fid}">–</div>
-      <div>
-        <div class="finding-text">${capitalizeFirst(f)}</div>
-      </div>
-    </div>`;
-      return;
-    }
-
-    html += `<div class="finding-row" onclick="cycleRosFinding('${sysKey}','${f.replace(/'/g,"\\'")}',this)" id="row-${sysKey}-${fid}">
-        <div class="finding-status" id="status-${sysKey}-${fid}">–</div>
-        <div style="flex:1;">
-          <div class="finding-text">${capitalizeFirst(f)}</div>
-          <div id="detail-${sysKey}-${fid}" onclick="event.stopPropagation()" style="display:none;margin-top:6px;padding:8px;background:var(--surface2);border-radius:6px;">`;
-
-      if (detail.type === 'select') {
-        html += `<select id="detailsel-${sysKey}-${fid}" onchange="updateRosDetail('${sysKey}','${f.replace(/'/g,"\\'")}','select',this.value)" style="width:100%;padding:6px;font-size:15px;border-radius:4px;border:1px solid var(--border);background:var(--surface);color:var(--text);">
-          <option value="">-- Select --</option>`;
-        detail.options.forEach(opt => {
-          html += `<option value="${opt}">${capitalizeFirst(opt)}</option>`;
-        });
-        html += `</select>`;
-      } else if (detail.type === 'fields') {
-        detail.fields.forEach(field => {
-          html += `<div style="margin-bottom:6px;"><label style="font-size:14px;color:var(--text2);display:block;margin-bottom:2px;">${capitalizeFirst(field)}:</label>
-            <input type="text" id="detailfld-${sysKey}-${fid}-${field}" onchange="updateRosDetail('${sysKey}','${f.replace(/'/g,"\\'")}','${field}',this.value)" placeholder="Enter ${field}" style="width:100%;padding:6px;font-size:15px;border-radius:4px;border:1px solid var(--border);background:var(--surface);color:var(--text);"></div>`;
-        });
-      } else if (detail.type === 'mixed') {
-        detail.fields.forEach(fieldDef => {
-          const fieldName = fieldDef.name;
-          html += `<div style="margin-bottom:6px;"><label style="font-size:14px;color:var(--text2);display:block;margin-bottom:2px;">${capitalizeFirst(fieldName)}:</label>`;
-          if (fieldDef.type === 'select') {
-            html += `<select id="detailfld-${sysKey}-${fid}-${fieldName}" onchange="updateRosDetail('${sysKey}','${f.replace(/'/g,"\\'")}','${fieldName}',this.value)" style="width:100%;padding:6px;font-size:15px;border-radius:4px;border:1px solid var(--border);background:var(--surface);color:var(--text);">
-              <option value="">-- Select --</option>`;
-            fieldDef.options.forEach(opt => {
-              html += `<option value="${opt}">${capitalizeFirst(opt)}</option>`;
-            });
-            html += `</select>`;
-          } else if (fieldDef.type === 'text') {
-            html += `<input type="text" id="detailfld-${sysKey}-${fid}-${fieldName}" onchange="updateRosDetail('${sysKey}','${f.replace(/'/g,"\\'")}','${fieldName}',this.value)" placeholder="Enter ${fieldName}" style="width:100%;padding:6px;font-size:15px;border-radius:4px;border:1px solid var(--border);background:var(--surface);color:var(--text);">`;
-          } else if (fieldDef.type === 'chips') {
-            const chipsId = `rosdet-${sysKey}-${fid}-${fieldName.replace(/\s+/g,'-')}`;
-            html += `<div class="chip-list" id="${chipsId}">`;
-            fieldDef.options.forEach(opt => {
-              html += `<div class="chip" data-value="${opt}" onclick="toggleRosChip(this,'${sysKey}','${f.replace(/'/g,"\\'")}','${fieldName}','${chipsId}')">${capitalizeFirst(opt)}</div>`;
-            });
-            html += `</div>`;
-          }
-          html += `</div>`;
-        });
-      }
-      
-      html += `  </div>
-        </div>
-      </div>`;
-  });
-
-  body.innerHTML = html;
-}
-
-function cycleRosFinding(sysKey, finding, rowEl) {
-  const cur = rosState[sysKey][finding];
-  const next = (cur + 1) % 3;
-  rosState[sysKey][finding] = next;
-  // Auto-enable system if a finding is actively selected and system is currently off
-  if (next > 0 && !rosSystems[sysKey]) {
-    rosSystems[sysKey] = true;
-    const t = document.getElementById('toggle-' + sysKey);
-    if (t) t.classList.add('on');
-  }
-  const id = finding.replace(/\s+/g,'-').replace(/[^a-z0-9-]/gi,'');
-  const statusEl = document.getElementById('status-' + sysKey + '-' + id);
-  if (next === 0) {
-    statusEl.textContent = '–';
-    statusEl.className = 'finding-status';
-  } else if (next === 1) {
-    statusEl.textContent = 'NEG';
-    statusEl.className = 'finding-status not-complained';
-  } else {
-    statusEl.textContent = 'POS';
-    statusEl.className = 'finding-status complained';
-  }
-  
-  // Show/hide detail panel for detailed findings
-  const detailPanel = document.getElementById('detail-' + sysKey + '-' + id);
-  if (detailPanel) {
-    detailPanel.style.display = (next === 2) ? 'block' : 'none';
-  }
-  
-  updateSystemDot(sysKey);
-}
-
-function updateRosDetail(sysKey, finding, field, value) {
-  if (!rosDetailState[sysKey][finding]) rosDetailState[sysKey][finding] = {};
-  rosDetailState[sysKey][finding][field] = value;
-}
-
-function toggleRosChip(el, sysKey, finding, fieldName, listId) {
-  el.classList.toggle('selected');
-  const list = document.getElementById(listId);
-  const selected = list ? Array.from(list.querySelectorAll('.chip.selected')).map(c => c.dataset.value) : [];
-  updateRosDetail(sysKey, finding, fieldName, selected.join(', '));
-}
-
-function updateSystemDot(sysKey) {
-  const dot = document.getElementById('dot-' + sysKey);
-  if (!dot) return;
-  if (!rosSystems[sysKey]) { updateDot('dot-' + sysKey, 'off'); return; }
-  const states = Object.values(rosState[sysKey]);
-  const hasPos = states.some(v => v === 2);
-  const hasAny = states.some(v => v > 0);
-  if (hasPos) updateDot('dot-' + sysKey, 'complained');
-  else if (hasAny) updateDot('dot-' + sysKey, 'partial');
-  else updateDot('dot-' + sysKey, 'active');
-}
 
 function updateDot(id, state) {
   const dot = document.getElementById(id);
@@ -1924,6 +1896,7 @@ function loadComplaintModule() {
   const container = document.getElementById('complaint-module-container');
   container.innerHTML = '';
   toolState = {};
+  applyPertinentROS();
   
   // Reset all exam sections to off first
   EXAM_SECTIONS.forEach(s => { 
@@ -2796,58 +2769,8 @@ function generateOutput() {
   let output = '';
 
   // ----- ROS -----
-  output += 'REVIEW OF SYSTEMS\n';
-  output += '-'.repeat(40) + '\n';
+  output += generateROSOutput();
 
-  if (rosMode === 'focused') {
-    output += 'A focused review of systems was performed and is negative except as noted in the HPI.\n';
-  } else {
-    const systemLines = [];
-    Object.keys(ROS_SYSTEMS).forEach(sysKey => {
-      if (!rosSystems[sysKey]) return;
-      const sys = ROS_SYSTEMS[sysKey];
-      const complained = [];
-      const notComplained = [];
-      Object.entries(rosState[sysKey]).forEach(([finding, state]) => {
-        if (state === 2) {
-          // Add detail if present
-          let findingText = finding;
-          if (rosDetailState[sysKey][finding]) {
-            const details = rosDetailState[sysKey][finding];
-            const detailParts = [];
-            Object.entries(details).forEach(([field, value]) => {
-              if (value) detailParts.push(value);
-            });
-            if (detailParts.length > 0) {
-              findingText += ' (' + detailParts.join(', ') + ')';
-            }
-          }
-          complained.push(findingText);
-        } else if (state === 1) {
-          notComplained.push(finding);
-        }
-      });
-      if (complained.length === 0 && notComplained.length === 0) {
-        // No findings explicitly set — skip this system entirely
-        return;
-      }
-      let line = sys.label + ': ';
-      const parts = [];
-      if (complained.length > 0) {
-        parts.push('patient complains of ' + joinAnd(complained) + '.');
-      }
-      if (notComplained.length > 0) {
-        parts.push('Patient does not complain of ' + joinAnd(notComplained) + '.');
-      }
-      line += parts.join(' ');
-      systemLines.push(line);
-    });
-    if (systemLines.length === 0) {
-      output += 'A focused review of systems was performed and is negative except as noted in the HPI.\n';
-    } else {
-      output += 'Review of systems is notable for: ' + systemLines.join(' ') + '\n';
-    }
-  }
 
   // ----- PHYSICAL EXAM -----
   output += '\nPHYSICAL EXAMINATION\n';
@@ -3407,16 +3330,8 @@ function copyOutput() {
 
 function resetAll() {
   // Reset ROS
-  Object.keys(ROS_SYSTEMS).forEach(sysKey => {
-    rosSystems[sysKey] = false;
-    const t = document.getElementById('toggle-' + sysKey);
-    if (t) t.classList.remove('on');
-    Object.keys(rosState[sysKey]).forEach(f => { rosState[sysKey][f] = 0; });
-    rosDetailState[sysKey] = {};  // Reset detailed findings
-    buildSystemBody(sysKey);
-    updateSystemDot(sysKey);
-  });
-  setRosMode('focused');
+  resetROS();
+
 
   // Reset exam
   document.getElementById('pt-age-num').value = '';
