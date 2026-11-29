@@ -659,6 +659,7 @@
     font-size: 16px;
   }
   .tool-sex { margin-top: 10px; }
+  .tool-hint { font-size: 13px; color: var(--text3); margin-bottom: 4px; }
   .tool-result { margin-top: 12px; font-weight: bold; font-size: 16px; }
 
   .ms-placeholder {
@@ -2589,6 +2590,88 @@ const DECISION_TOOLS = {
     ],
     score: v => (v.albumin < 30 ? 1 : 0) + (v.inr > 1.5 ? 1 : 0) + (v.sbp <= 90 ? 1 : 0) + (v.age >= 65 ? 1 : 0),
     result: score => `${score} (${score >= 2 ? 'high' : 'low'} risk)`
+  },
+  // Choice rows: [key, label, [[value, text, points], ...], {optional, hint}]. A required choice left blank makes the tool incomplete.
+  heart: {
+    title:'HEART Score for Major Cardiac Events', noteLabel:'HEART Score', showPoints:true,
+    fields:[['age','Age','years','age']],
+    choices:[
+      ['history','History',[['slight','Slightly suspicious',0],['moderate','Moderately suspicious',1],['high','Highly suspicious',2]]],
+      ['ecg','ECG',[['normal','Normal',0],['nonspecific','Non-specific repolarisation disturbance',1],['st','Significant ST deviation',2]],
+        {hint:'1 point: LBBB, LVH or repolarisation changes (e.g. digoxin) without ST deviation. 2 points: ST deviation not due to LBBB, LVH or digoxin.'}],
+      ['risk','Risk factors',[['none','No known risk factors',0],['some','1–2 risk factors',1],['many','≥3 risk factors or atherosclerotic disease',2]],
+        {hint:'Hypertension, hypercholesterolaemia, diabetes, obesity (BMI >30), smoking (current or quit ≤3 months), family history (parent or sibling with CVD before 65). Atherosclerotic disease: prior MI, PCI/CABG, stroke/TIA or peripheral arterial disease.'}],
+      ['troponin','Initial troponin',[['normal','≤ normal limit',0],['high1','1–3× normal limit',1],['high3','>3× normal limit',2]]]
+    ],
+    criteria:[],
+    score: v => atLeast(v.age, [[65,2],[45,1]]),
+    result: score => `${score} (${score <= 3 ? 'low risk, MACE 0.9–1.7%' : score <= 6 ? 'moderate risk, MACE 12–16.6%' : 'high risk, MACE 50–65%'})`
+  },
+  heart_pathway: {
+    title:'HEART Pathway for Early Discharge', noteLabel:'HEART Pathway', linked:'heart', linkedLabel:'HEART score',
+    choices:[
+      ['serial','Serial troponin (0 and 3 h)',[['negative','Both negative',0],['positive','Either positive',0],['pending','Pending',0]],
+        {hint:'Uses the HEART Score answers above.'}]
+    ],
+    criteria:[],
+    result: (score, v) => score > 3 ? 'not low risk (HEART score above 3)'
+      : v.choice.serial === 'positive' ? 'not low risk (positive troponin)'
+      : v.choice.serial === 'pending' ? 'incomplete, serial troponin pending'
+      : 'low risk, suitable for early discharge'
+  },
+  edacs: {
+    title:'Emergency Department Assessment of Chest Pain Score (EDACS)', noteLabel:'EDACS', sex:true, showPoints:true,
+    fields:[['age','Age','years','age']],
+    criteria:[
+      ['cad','Known coronary artery disease or ≥3 cardiac risk factors (+4, counts only at age 18–50)','known CAD or ≥3 risk factors',0],
+      ['diaphoresis','Diaphoresis','diaphoresis',3],
+      ['radiation','Pain radiates to arm, shoulder, neck or jaw','pain radiating to arm, shoulder, neck or jaw',5],
+      ['inspiration','Pain occurs or worsens with inspiration','pain worse with inspiration',-4],
+      ['palpation','Pain reproduced by palpation','pain reproduced by palpation',-6]
+    ],
+    choices:[
+      ['ecg','ECG',[['none','No new ischaemia',0],['ischaemia','New ischaemic changes',0]],{optional:true}],
+      ['troponin','Troponin (0 and 2 h)',[['negative','Both negative',0],['positive','Either positive',0],['pending','Pending',0]],{optional:true}]
+    ],
+    score: v => atLeast(v.age, [[86,20],[81,18],[76,16],[71,14],[66,12],[61,10],[56,8],[51,6],[46,4],[18,2]])
+      + (v.sex === 'male' ? 6 : 0)
+      + (v.met.has('cad') && v.age >= 18 && v.age <= 50 ? 4 : 0),
+    result: (score, v) => {
+      if (v.age < 18) return 'not applicable (EDACS is for age 18 and over)';
+      if (score >= 16) return `${score} (16 or more, not low risk)`;
+      const adp = v.choice.ecg === 'ischaemia' || v.choice.troponin === 'positive' ? 'EDACS-ADP not low risk'
+        : v.choice.ecg === 'none' && v.choice.troponin === 'negative' ? 'EDACS-ADP low risk'
+        : 'EDACS-ADP needs ECG and 0/2 h troponin results';
+      return `${score} (below 16, ${adp})`;
+    }
+  },
+  vancouver: {
+    title:'Vancouver Chest Pain Rule', noteLabel:'Vancouver Chest Pain Rule',
+    fields:[['age','Age','years','age']],
+    criteria:[
+      ['abnormal_ecg','Abnormal initial ECG (ST elevation, ST depression >0.5 mm, Q waves, LVH, paced rhythm or LBBB)','abnormal initial ECG',0],
+      ['prior_acs','Prior ACS or nitrate use','prior ACS or nitrate use',0],
+      ['palpation','Pain reproduced by palpation','pain reproduced by palpation',0],
+      ['radiation','Pain radiates to neck, jaw or left arm','pain radiating to neck, jaw or left arm',0]
+    ],
+    choices:[
+      ['troponin','Troponin at 2 h',[['negative','Negative',0],['positive','Positive',0],['pending','Pending',0]]]
+    ],
+    result: (score, v) => {
+      if (v.met.has('abnormal_ecg') || v.met.has('prior_acs') || v.choice.troponin === 'positive') return 'not low risk';
+      if (v.choice.troponin === 'pending') return 'incomplete, 2-hour troponin pending';
+      if (v.met.has('palpation') || (v.age < 50 && !v.met.has('radiation'))) return 'low risk, may be discharged without further provocative testing';
+      return 'not low risk';
+    }
+  },
+  addrs: {
+    title:'Aortic Dissection Detection Risk Score (ADD-RS)', noteLabel:'ADD-RS',
+    criteria:[
+      ['conditions','High-risk condition<br><small>Marfan syndrome or other connective tissue disease, family history of aortic disease, known aortic valve disease, recent aortic manipulation, known thoracic aortic aneurysm</small>','high-risk condition',1],
+      ['pain','High-risk pain features<br><small>Chest, back or abdominal pain that is abrupt in onset, severe in intensity, or ripping/tearing</small>','high-risk pain features',1],
+      ['exam','High-risk examination features<br><small>Pulse deficit, systolic BP differential, focal neurological deficit with pain, new aortic regurgitation murmur with pain, hypotension or shock</small>','high-risk examination features',1]
+    ],
+    result: score => `${score} (${score === 0 ? 'low' : score === 1 ? 'intermediate' : 'high'} risk)`
   }
 };
 
@@ -2605,13 +2688,13 @@ function below(value, bands) {
 
 const MODULE_TOOLS = {
   dvt: ['wells_dvt','wells_pe','perc'],
-  chest_pain: ['wells_dvt','wells_pe','perc'],
+  chest_pain: ['heart','heart_pathway','edacs','vancouver','addrs','wells_pe','perc','wells_dvt'],
   sob: ['wells_dvt','wells_pe','perc'],
   syncope: ['boston','sfsr','csrs','egsys','oesil'],
   gi_bleed: ['gblatchford','oakland','aims65']
 };
 
-// key: tool key, value: {on, met:Set of criterion keys, values:{field: text}, sex}. Only switched-on tools reach the note.
+// key: tool key, value: {on, met:Set of criterion keys, values:{field: text}, sex, choices:{key: value}}. Only switched-on tools reach the note.
 let toolState = {};
 
 function buildDecisionTools(moduleKey, container) {
@@ -2627,7 +2710,7 @@ function buildDecisionTools(moduleKey, container) {
     <div style="font-size:16px;color:var(--text3);margin-bottom:10px;">Switch on each tool you used. Only switched-on tools are included in the note.</div>`;
   keys.forEach(key => {
     const tool = DECISION_TOOLS[key];
-    toolState[key] = {on:false, met:new Set(), values:{}, sex:''};
+    toolState[key] = {on:false, met:new Set(), values:{}, sex:'', choices:{}};
     html += `<div class="tool-card" data-tool="${key}">
       <div class="tool-head"><span>${tool.title}</span><div class="toggle" onclick="toggleDecisionTool('${key}',this)"></div></div>
       <div class="tool-body" style="display:none;">`;
@@ -2644,8 +2727,14 @@ function buildDecisionTools(moduleKey, container) {
         `<div class="chip" data-value="${v}" onclick="chooseToolSex('${key}',this)">${capitalizeFirst(v)}</div>`).join('')}</div>`;
     }
     tool.criteria.forEach(([crit, text, , points]) => {
-      const pts = tool.showPoints ? ` (${points > 0 ? '+' : ''}${points})` : '';
+      const pts = tool.showPoints && points ? ` (${points > 0 ? '+' : ''}${points})` : '';
       html += `<label><input type="checkbox" data-crit="${crit}" onchange="toggleCriterion('${key}',this)"><span>${text}${pts}</span></label>`;
+    });
+    (tool.choices || []).forEach(([choice, label, options, extra = {}]) => {
+      html += `<div class="field-group tool-choice" data-choice="${choice}" style="margin-top:10px;">
+        <div class="field-label">${label}${extra.optional ? ' (optional)' : ''}</div>${extra.hint ? `<div class="tool-hint">${extra.hint}</div>` : ''}
+        <div class="chip-list">${options.map(([value, text, points]) => `<div class="chip" data-value="${value}" onclick="chooseToolOption('${key}','${choice}',this)">${text}${tool.showPoints && points ? ` (+${points})` : ''}</div>`).join('')}</div>
+      </div>`;
     });
     html += `<div class="tool-result">${toolSummary(key)}</div></div></div>`;
   });
@@ -2657,6 +2746,12 @@ function toggleDecisionTool(key, el) {
   el.classList.toggle('on', on);
   if (on) prefillTool(key);
   el.closest('.tool-card').querySelector('.tool-body').style.display = on ? 'block' : 'none';
+  // A linked tool (HEART Pathway) needs the tool it reads from switched on too
+  const linked = DECISION_TOOLS[key].linked;
+  if (on && linked && toolState[linked] && !toolState[linked].on) {
+    toggleDecisionTool(linked, document.querySelector(`.tool-card[data-tool="${linked}"] .tool-head .toggle`));
+  }
+  refreshToolResults();
   markExamDirty();
 }
 
@@ -2676,7 +2771,7 @@ function toggleCriterion(key, input) {
   } else {
     met.delete(crit);
   }
-  card.querySelector('.tool-result').textContent = toolSummary(key);
+  refreshToolResults();
   markExamDirty();
 }
 
@@ -2707,7 +2802,7 @@ function prefillTool(key) {
 
 function updateToolValue(key, input) {
   toolState[key].values[input.dataset.field] = input.value.trim();
-  input.closest('.tool-card').querySelector('.tool-result').textContent = toolSummary(key);
+  refreshToolResults();
   markExamDirty();
 }
 
@@ -2717,47 +2812,90 @@ function chooseToolSex(key, el) {
   el.parentElement.querySelectorAll('.chip').forEach(c => c.classList.remove('selected'));
   if (!wasSelected) el.classList.add('selected');
   toolState[key].sex = wasSelected ? '' : el.dataset.value;
-  el.closest('.tool-card').querySelector('.tool-result').textContent = toolSummary(key);
+  refreshToolResults();
   markExamDirty();
 }
 
-// Fields and sex the tool still needs before it can be scored
+// Single choice per row; tapping the selected chip again clears it
+function chooseToolOption(key, choice, el) {
+  const wasSelected = el.classList.contains('selected');
+  el.parentElement.querySelectorAll('.chip').forEach(c => c.classList.remove('selected'));
+  if (!wasSelected) el.classList.add('selected');
+  toolState[key].choices[choice] = wasSelected ? '' : el.dataset.value;
+  refreshToolResults();
+  markExamDirty();
+}
+
+function refreshToolResults() {
+  document.querySelectorAll('.tool-card').forEach(card => {
+    card.querySelector('.tool-result').textContent = toolSummary(card.dataset.tool);
+  });
+}
+
+// "Urea" -> "urea" mid-sentence; abbreviations such as Hb, ECG and INR are left alone
+function lowerFirst(text) {
+  return /^[A-Z][a-z]{2,}|^[A-Z][a-z]*\s/.test(text) ? text[0].toLowerCase() + text.slice(1) : text;
+}
+
+// Fields, sex and required choices the tool still needs before it can be scored
 function toolMissing(key) {
   const tool = DECISION_TOOLS[key];
   const state = toolState[key];
   const missing = (tool.fields || []).filter(([field]) => state.values[field] === undefined || state.values[field] === '' || isNaN(Number(state.values[field])))
-    .map(([, label]) => /^[A-Z][a-z]{2,}/.test(label) ? label[0].toLowerCase() + label.slice(1) : label);
+    .map(([, label]) => lowerFirst(label));
   if (tool.sex && !state.sex) missing.push('sex');
+  (tool.choices || []).filter(([choice, , , extra = {}]) => !extra.optional && !state.choices[choice])
+    .forEach(([, label]) => missing.push(lowerFirst(label)));
   return missing;
+}
+
+function toolValues(key) {
+  const tool = DECISION_TOOLS[key];
+  const state = toolState[key];
+  const v = {sex: state.sex, met: state.met, choice: state.choices};
+  (tool.fields || []).forEach(([field]) => { v[field] = Number(state.values[field]); });
+  return v;
+}
+
+function toolScore(key) {
+  const tool = DECISION_TOOLS[key];
+  const state = toolState[key];
+  let score = tool.criteria.reduce((sum, [crit, , , points]) => sum + (state.met.has(crit) ? points : 0), 0);
+  (tool.choices || []).forEach(([choice, , options]) => {
+    const option = options.find(([value]) => value === state.choices[choice]);
+    if (option) score += option[2];
+  });
+  if (tool.score) score += tool.score(toolValues(key));
+  return score;
 }
 
 function toolSummary(key) {
   const tool = DECISION_TOOLS[key];
-  const state = toolState[key];
+  if (tool.linked) {
+    const linked = toolState[tool.linked];
+    if (!linked || !linked.on || toolMissing(tool.linked).length) return `incomplete, ${DECISION_TOOLS[tool.linked].noteLabel} not completed`;
+  }
   const missing = toolMissing(key);
   if (missing.length) return `incomplete, ${joinAnd(missing)} not entered`;
-  let score = tool.criteria.reduce((sum, [crit, , , points]) => sum + (state.met.has(crit) ? points : 0), 0);
-  if (tool.score) {
-    const v = {sex: state.sex};
-    tool.fields.forEach(([field]) => { v[field] = Number(state.values[field]); });
-    score += tool.score(v);
-  }
-  return tool.result(score);
+  return tool.result(toolScore(tool.linked || key), toolValues(key));
 }
 
 function generateDecisionToolOutput() {
   return Object.entries(toolState).filter(([, state]) => state.on).map(([key, state]) => {
     const tool = DECISION_TOOLS[key];
+    const summary = toolSummary(key);
+    if (summary.startsWith('incomplete')) return `${tool.noteLabel}: ${summary}.\n`;
+    const parts = (tool.fields || []).map(([field, label, unit]) => `${label} ${state.values[field]}${unit ? ' ' + unit : ''}`);
+    if (tool.sex) parts.push(state.sex);
+    if (tool.linked) parts.unshift(`${tool.linkedLabel} ${toolScore(tool.linked)}`);
+    (tool.choices || []).forEach(([choice, label, options]) => {
+      const option = options.find(([value]) => value === state.choices[choice]);
+      if (option) parts.push(`${label}: ${lowerFirst(option[1])}`);
+    });
+    const values = parts.length ? parts.join(', ') + '. ' : '';
     const met = tool.criteria.filter(([crit]) => state.met.has(crit)).map(c => c[2]);
-    const detail = met.length ? `Positive criteria: ${met.join(', ')}.` : 'No positive criteria.';
-    if (toolMissing(key).length) return `${tool.noteLabel}: ${toolSummary(key)}.\n`;
-    let values = '';
-    if (tool.fields) {
-      const parts = tool.fields.map(([field, label, unit]) => `${label} ${state.values[field]}${unit ? ' ' + unit : ''}`);
-      if (tool.sex) parts.push(state.sex);
-      values = parts.join(', ') + '. ';
-    }
-    return `${tool.noteLabel}: ${toolSummary(key)}. ${values}${detail}\n`;
+    const detail = !tool.criteria.length ? '' : met.length ? `Positive criteria: ${met.join(', ')}.` : 'No positive criteria.';
+    return `${tool.noteLabel}: ${summary}. ${values}${detail}`.trimEnd() + '\n';
   }).join('');
 }
 
