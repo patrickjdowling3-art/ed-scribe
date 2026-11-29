@@ -602,6 +602,25 @@
     color: #fff;
   }
 
+  .abscess-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-top: 10px;
+  }
+  .abscess-card .chip { background: var(--surface); }
+  .abscess-card .chip.selected { background: var(--orange); }
+  .abscess-card input {
+    width: 100%;
+    padding: 6px;
+    font-size: 16px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+  }
+
   .ms-placeholder {
     font-size: 13px;
     color: var(--text3);
@@ -1102,6 +1121,7 @@
           <option value="neck_pain">Neck Pain</option>
           <option value="dvt">DVT Rule Out</option>
           <option value="rash">Rash</option>
+          <option value="abscess">Abscess / Skin Infection</option>
           <option value="urti">Cold / Flu / URTI</option>
           <option value="nvd">Nausea / Vomiting / Diarrhoea</option>
           <option value="joint_pain">Joint Pain / Arthritis</option>
@@ -1882,7 +1902,8 @@ function loadComplaintModule() {
     urti: ['general','heent','neck','respiratory','skin','neurological'],
     nvd: ['general','abdomen'],
     joint_pain: ['general'],
-    substance: ['general']
+    substance: ['general'],
+    abscess: ['general','skin']
   };
   
   // Enable the relevant sections for this complaint
@@ -1914,7 +1935,8 @@ function loadComplaintModule() {
     urti: buildURTIModule,
     nvd: buildNVDModule,
     joint_pain: buildJointPainModule,
-    substance: buildSubstanceModule
+    substance: buildSubstanceModule,
+    abscess: buildAbscessModule
   };
   if (modules[val]) modules[val](container);
   updateDot('dot-complaint-module', 'active');
@@ -2781,6 +2803,8 @@ function generateOutput() {
   if (examSectionEnabled['skin']) {
     if (complaint === 'rash') {
       output += generateRashOutput(examFindings);
+    } else if (complaint === 'abscess') {
+      output += generateAbscessOutput();
     } else {
       const skinText = moduleSection('skin');
       output += 'Skin: ' + (skinText || 'Intact, appropriate in colour, no visible rash, wounds, or lesions.') + '\n';
@@ -2890,7 +2914,8 @@ function getComplaintLabel(key) {
     urti:'Cold / Flu / URTI',
     nvd:'Nausea / Vomiting / Diarrhoea',
     joint_pain:'Joint Pain / Arthritis',
-    substance:'Substance Use / Intoxication / Withdrawal'
+    substance:'Substance Use / Intoxication / Withdrawal',
+    abscess:'Abscess / Skin Infection'
   };
   return map[key] || key;
 }
@@ -3085,6 +3110,7 @@ function resetAll() {
   document.getElementById('v-o2').value = 'room air';
   document.getElementById('complaint-select').value = 'none';
   document.getElementById('complaint-module-container').innerHTML = '';
+  abscessState = {};
   Object.keys(examFindings).forEach(k => { examFindings[k] = 'normal'; });
   synthesisEnabled = false;
   document.getElementById('toggle-synthesis').classList.remove('on');
@@ -4587,6 +4613,131 @@ function buildJointPainModule(container) {
     {key:'systemic',        title:'Systemic Signs'}
   ];
   container.innerHTML = buildModuleHTML('joint_pain', 'Joint Pain / Arthritis Exam Findings', secs);
+}
+
+// --- ABSCESS / SKIN INFECTION ---
+const ABSCESS_LOCATIONS = [
+  {title:'Head and Trunk', locations:[
+    'scalp','face','neck','chest wall','right breast','left breast',
+    'abdominal wall','upper back','lower back'
+  ]},
+  {title:'Intertriginous and Perineal', locations:[
+    'right axilla','left axilla','right groin','left groin','right buttock','left buttock',
+    'perianal region','pilonidal (natal cleft) region','right labium','left labium','scrotum'
+  ]},
+  {title:'Limbs', locations:[
+    'right upper arm','left upper arm','right forearm','left forearm','right hand','left hand',
+    'right finger','left finger','right thigh','left thigh','right lower leg','left lower leg',
+    'right foot','left foot','right toe','left toe'
+  ]}
+];
+
+const ABSCESS_CHOICES = [
+  {field:'fluctuance',   label:'Fluctuance', options:[['present','Present'],['absent','Absent']]},
+  {field:'cellulitis',   label:'Surrounding cellulitis', options:[['none','None'],['mild','Mild'],['moderate','Moderate'],['severe','Severe']]},
+  {field:'lymphangitis', label:'Lymphangitis', options:[['none','None'],['localised','Localised streaking'],['extensive','Extensive proximal streaking']]}
+];
+
+// key: location, value: findings for that abscess. A missing field is left out of the note.
+let abscessState = {};
+
+function buildAbscessModule(container) {
+  abscessState = {};
+  let html = `<div class="section">
+    <div class="section-header open" onclick="toggleSection(this)">
+      <div class="section-title"><div class="section-dot active"></div>Abscess Exam Findings</div>
+      <span class="chevron" style="transform:rotate(180deg)">▼</span>
+    </div>
+    <div class="section-body open">
+    <div style="font-size:16px;color:var(--text3);margin-bottom:10px;">Tap each abscess location, then record its findings below. Anything left blank is omitted from the note.</div>
+    <div id="abscess-locations">`;
+  ABSCESS_LOCATIONS.forEach(group => {
+    html += `<div class="exam-findings-sub"><div class="sub-label">${group.title}</div><div class="chip-list">`;
+    group.locations.forEach(loc => {
+      html += `<div class="chip" data-value="${loc}" onclick="toggleAbscessLocation(this)">${capitalizeFirst(loc)}</div>`;
+    });
+    html += `</div></div>`;
+  });
+  html += `</div><div id="abscess-cards"></div></div></div>`;
+  container.innerHTML = html;
+}
+
+function toggleAbscessLocation(el) {
+  const loc = el.dataset.value;
+  const cards = document.getElementById('abscess-cards');
+  if (el.classList.toggle('selected')) {
+    abscessState[loc] = {};
+    cards.insertAdjacentHTML('beforeend', abscessCardHTML(loc));
+    autoEnableExamSection('skin');
+  } else {
+    delete abscessState[loc];
+    cards.querySelector(`.abscess-card[data-loc="${loc}"]`).remove();
+  }
+}
+
+function abscessCardHTML(loc) {
+  const numberInput = (field, label) => `<div class="vital-field">
+      <label>${label}</label>
+      <input type="number" min="0" step="0.1" inputmode="decimal" data-field="${field}" oninput="updateAbscessValue(this)">
+    </div>`;
+  let html = `<div class="abscess-card" data-loc="${loc}">
+    <div class="sub-label">${capitalizeFirst(loc)}</div>
+    <div class="vitals-grid">
+      ${numberInput('length', 'Length (cm)')}
+      ${numberInput('width', 'Width (cm)')}
+      ${numberInput('extent', 'Cellulitis extent (cm)')}
+    </div>`;
+  ABSCESS_CHOICES.forEach(c => {
+    html += `<div class="field-group" style="margin-top:10px;">
+      <div class="field-label">${c.label}</div>
+      <div class="chip-list" data-field="${c.field}">`;
+    c.options.forEach(([value, text]) => {
+      html += `<div class="chip" data-value="${value}" onclick="chooseAbscessOption(this)">${text}</div>`;
+    });
+    html += `</div></div>`;
+  });
+  return html + `</div>`;
+}
+
+function updateAbscessValue(input) {
+  const loc = input.closest('.abscess-card').dataset.loc;
+  abscessState[loc][input.dataset.field] = input.value.trim();
+  markExamDirty();
+}
+
+// Single choice per row; tapping the selected chip again clears it
+function chooseAbscessOption(el) {
+  const loc = el.closest('.abscess-card').dataset.loc;
+  const row = el.parentElement;
+  const wasSelected = el.classList.contains('selected');
+  row.querySelectorAll('.chip').forEach(c => c.classList.remove('selected'));
+  if (!wasSelected) el.classList.add('selected');
+  abscessState[loc][row.dataset.field] = wasSelected ? '' : el.dataset.value;
+  markExamDirty();
+}
+
+function generateAbscessOutput() {
+  const lines = Object.entries(abscessState).map(([loc, a]) => {
+    let line = `Abscess of the ${loc}`;
+    const size = [a.length, a.width].filter(Boolean).join(' x ');
+    if (size) line += ` measuring ${size} cm`;
+    if (a.fluctuance === 'present') line += ', fluctuant';
+    if (a.fluctuance === 'absent') line += ', without fluctuance';
+
+    const graded = a.cellulitis && a.cellulitis !== 'none';
+    if (graded || (!a.cellulitis && a.extent)) {
+      line += `, with ${graded ? a.cellulitis + ' ' : ''}surrounding cellulitis`;
+      if (a.extent) line += ` extending ${a.extent} cm from the margin`;
+    }
+    line += '.';
+
+    if (a.cellulitis === 'none') line += ' No surrounding cellulitis.';
+    if (a.lymphangitis === 'none') line += ' No lymphangitis.';
+    if (a.lymphangitis === 'localised') line += ' Localised lymphangitic streaking present.';
+    if (a.lymphangitis === 'extensive') line += ' Extensive proximal lymphangitic streaking present.';
+    return line;
+  });
+  return lines.length ? 'Skin: ' + lines.join('\n') + '\n' : '';
 }
 
 // --- SUBSTANCE USE / INTOXICATION / WITHDRAWAL ---
