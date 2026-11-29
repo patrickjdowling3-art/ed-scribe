@@ -154,7 +154,7 @@
     margin-bottom: 6px;
   }
 
-  select, input[type="text"] {
+  select, input[type="text"], input[type="number"] {
     width: 100%;
     background: var(--bg);
     border: 1px solid var(--border);
@@ -170,7 +170,7 @@
     background-position: right 10px center;
     padding-right: 28px;
   }
-  input[type="text"] {
+  input[type="text"], input[type="number"] {
     background-image: none;
     padding-right: 10px;
   }
@@ -1031,7 +1031,7 @@
       <div class="vitals-grid">
         <div class="vital-field">
           <label>Age (years)</label>
-          <input type="number" id="pt-age-num" placeholder="e.g. 54" min="0" max="120" oninput="markExamDirty()" style="width:100%">
+          <input type="number" id="pt-age-num" placeholder="e.g. 54" min="0" max="120" oninput="updateAgeDescriptor();markExamDirty()" style="width:100%">
         </div>
         <div class="vital-field">
           <label>Age Descriptor</label>
@@ -1041,7 +1041,7 @@
             <option value="child">Child</option>
             <option value="adolescent">Adolescent</option>
             <option value="young adult">Young adult</option>
-            <option value="adult">Adult</option>
+            <option value="adult" selected>Adult</option>
             <option value="middle-aged adult">Middle-aged adult</option>
             <option value="older adult">Older adult</option>
             <option value="elderly adult">Elderly adult</option>
@@ -1660,6 +1660,19 @@ function showToast(msg) {
 }
 
 function markExamDirty() { examDirty = true; }
+
+// Set the age descriptor from the age typed; it can still be changed by hand afterwards
+const AGE_DESCRIPTORS = [
+  [81, 'elderly adult'], [66, 'older adult'], [41, 'middle-aged adult'], [26, 'adult'],
+  [16, 'young adult'], [13, 'adolescent'], [4, 'child'], [1, 'toddler'], [0, 'infant']
+];
+function updateAgeDescriptor() {
+  const raw = document.getElementById('pt-age-num').value.trim();
+  const age = Number(raw);
+  if (raw === '' || isNaN(age) || age < 0) return;
+  const band = AGE_DESCRIPTORS.find(([min]) => Math.floor(age) >= min);
+  document.getElementById('pt-age').value = band[1];
+}
 
 // ============================================================
 // ROS LOGIC
