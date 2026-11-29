@@ -621,6 +621,33 @@
     color: var(--text);
   }
 
+  .tool-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-top: 10px;
+  }
+  .tool-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 15px;
+  }
+  .tool-head .toggle { flex-shrink: 0; }
+  .tool-body label {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 10px;
+    font-size: 15px;
+    cursor: pointer;
+  }
+  .tool-body input { margin-top: 4px; flex-shrink: 0; }
+  .tool-body small { color: var(--text3); font-size: 13px; }
+  .tool-result { margin-top: 12px; font-weight: bold; font-size: 16px; }
+
   .ms-placeholder {
     font-size: 13px;
     color: var(--text3);
@@ -1871,6 +1898,7 @@ function loadComplaintModule() {
   const val = document.getElementById('complaint-select').value;
   const container = document.getElementById('complaint-module-container');
   container.innerHTML = '';
+  toolState = {};
   
   // Reset all exam sections to off first
   EXAM_SECTIONS.forEach(s => { 
@@ -1939,6 +1967,7 @@ function loadComplaintModule() {
     abscess: buildAbscessModule
   };
   if (modules[val]) modules[val](container);
+  buildDecisionTools(val, container);
   updateDot('dot-complaint-module', 'active');
 }
 
@@ -2409,79 +2438,197 @@ function updateExamDropdown(id, label, selectEl) {
   }
 }
 
-function toggleCalculator(calcId) {
-  const calcEl = document.getElementById(calcId);
-  calcEl.style.display = calcEl.style.display === 'none' ? 'block' : 'none';
+// ============================================================
+// CLINICAL DECISION TOOLS
+// ============================================================
+// criteria: [key, checkbox text, text used in the note, points]
+const DECISION_TOOLS = {
+  wells_dvt: {
+    title:'Wells Score for DVT', noteLabel:'Wells score for DVT', showPoints:true,
+    criteria:[
+      ['active_cancer','Active cancer','active cancer',1],
+      ['paralysis','Paralysis, paresis, or recent plaster immobilisation','paralysis/paresis/immobilisation',1],
+      ['bedridden','Bedridden >3 days or major surgery within 12 weeks','bedridden >3 days or recent surgery',1],
+      ['tenderness','Localised tenderness along deep venous system','deep venous tenderness',1],
+      ['swollen','Entire leg swollen','entire leg swollen',1],
+      ['calf_diff','Calf swelling >3cm compared to asymptomatic leg','calf difference >3cm',1],
+      ['pitting','Pitting oedema confined to symptomatic leg','pitting oedema',1],
+      ['collateral','Collateral superficial veins (non-varicose)','collateral veins',1],
+      ['prev_dvt','Previously documented DVT','previous DVT',1],
+      ['alt_dx','Alternative diagnosis at least as likely','alternative diagnosis likely',-2]
+    ],
+    result: score => score <= 0 ? `${score} (Low probability (DVT unlikely))`
+      : score <= 2 ? `${score} (Moderate probability)`
+      : `${score} (High probability (DVT likely))`
+  },
+  wells_pe: {
+    title:'Wells Score for PE', noteLabel:'Wells score for PE', showPoints:true,
+    criteria:[
+      ['dvt_signs','Clinical signs and symptoms of DVT','clinical signs of DVT',3],
+      ['pe_likely','PE is the most likely diagnosis, or equally likely','PE most likely diagnosis',3],
+      ['hr','Heart rate >100','HR >100',1.5],
+      ['immobile','Immobilisation ≥3 days or surgery in previous 4 weeks','recent immobilisation/surgery',1.5],
+      ['previous','Previous objectively diagnosed PE or DVT','previous PE/DVT',1.5],
+      ['haemoptysis','Haemoptysis','haemoptysis',1],
+      ['malignancy','Malignancy (treated within 6 months, or palliative)','malignancy',1]
+    ],
+    result: score => `${score} (${score > 4 ? 'PE likely' : 'PE unlikely'})`
+  },
+  perc: {
+    title:'PERC Score for PE', noteLabel:'PERC score', showPoints:true,
+    criteria:[
+      ['age','Age ≥50 years','age ≥50',1],
+      ['hr','Heart rate ≥100 bpm','HR ≥100',1],
+      ['sats','O2 saturation <95%','O2 sat <95%',1],
+      ['hemoptysis','Haemoptysis','haemoptysis',1],
+      ['estrogen','Oestrogen use','oestrogen use',1],
+      ['surgery','Prior DVT or PE','prior DVT/PE',1],
+      ['unilateral','Unilateral leg swelling','unilateral leg swelling',1],
+      ['trauma','Surgery or trauma ≤4 weeks requiring treatment with general anaesthesia','recent surgery/trauma',1]
+    ],
+    result: score => `${score}/8 (${score === 0 ? 'PERC negative, PE can be excluded if pretest probability is low' : 'PERC positive, further workup required'})`
+  },
+  boston: {
+    title:'Boston Syncope Criteria', noteLabel:'Boston Syncope Criteria',
+    criteria:[
+      ['acs','Signs or symptoms of acute coronary syndrome<br><small>Chest pain of possible cardiac origin; ischaemic ECG changes (ST elevation or deep ST depression >0.1 mV); VT, VF, SVT, rapid AF or new ST/T changes; shortness of breath</small>','signs or symptoms of acute coronary syndrome',1],
+      ['conduction','Signs of conduction disease<br><small>Multiple syncopal episodes in last 6 months; rapid heart beat by history; syncope during exercise; QT >500 ms; second or third degree heart block or intraventricular block</small>','signs of conduction disease',1],
+      ['cardiac_hx','Worrisome cardiac history<br><small>CAD (including deep Q waves), hypertrophic or dilated cardiomyopathy; heart failure or LV dysfunction; VT/VF; pacemaker; ICD; prehospital antiarrhythmic use (excluding beta and calcium channel blockers)</small>','worrisome cardiac history',1],
+      ['valvular','Valvular heart disease<br><small>Noted in history or on ED examination</small>','valvular heart disease',1],
+      ['family','Family history of sudden death<br><small>First-degree relative with sudden death, HOCM, Brugada or long QT syndrome</small>','family history of sudden death',1],
+      ['volume','Volume depletion<br><small>GI bleeding by haemoccult or history; haematocrit <30%; dehydration not corrected in ED</small>','volume depletion',1],
+      ['vitals','Persistent abnormal vital signs (>15 min) without intervention<br><small>RR >24; SpO2 <90%; sinus rate <50 or >100; BP <90 mmHg</small>','persistent abnormal vital signs',1],
+      ['cns','Primary CNS event<br><small>e.g. subarachnoid haemorrhage, stroke</small>','primary CNS event',1]
+    ],
+    result: score => score > 0 ? 'high risk' : 'low risk'
+  },
+  sfsr: {
+    title:'San Francisco Syncope Rule', noteLabel:'San Francisco Syncope Rule',
+    criteria:[
+      ['chf','History of congestive heart failure','history of CHF',1],
+      ['hct','Haematocrit <30%','haematocrit <30%',1],
+      ['ecg','Abnormal ECG (non-sinus rhythm or new changes)','abnormal ECG',1],
+      ['sob','Shortness of breath','shortness of breath',1],
+      ['sbp','Triage systolic BP <90 mmHg','triage SBP <90',1]
+    ],
+    result: score => score > 0 ? 'not low risk' : 'low risk'
+  },
+  csrs: {
+    title:'Canadian Syncope Risk Score', noteLabel:'Canadian Syncope Risk Score', showPoints:true,
+    exclusive:['dx_vasovagal','dx_cardiac'],
+    criteria:[
+      ['vasovagal_predisposition','Predisposition to vasovagal symptoms (warm crowded place, prolonged standing, fear/emotion/pain)','predisposition to vasovagal symptoms',-1],
+      ['heart_disease','History of heart disease (CAD, AF/flutter, CHF, valvular disease)','history of heart disease',1],
+      ['sbp','Any systolic BP <90 or >180 mmHg','SBP <90 or >180',2],
+      ['troponin','Troponin above 99th percentile','elevated troponin',2],
+      ['axis','Abnormal QRS axis (<-30° or >100°)','abnormal QRS axis',1],
+      ['qrs','QRS duration >130 ms','QRS >130 ms',1],
+      ['qtc','Corrected QT >480 ms','QTc >480 ms',2],
+      ['dx_vasovagal','ED diagnosis: vasovagal syncope','ED diagnosis of vasovagal syncope',-2],
+      ['dx_cardiac','ED diagnosis: cardiac syncope','ED diagnosis of cardiac syncope',2]
+    ],
+    result: score => `${score} (${score <= -2 ? 'very low' : score <= 0 ? 'low' : score <= 3 ? 'medium' : score <= 5 ? 'high' : 'very high'} risk)`
+  },
+  egsys: {
+    title:'EGSYS Score', noteLabel:'EGSYS score', showPoints:true,
+    criteria:[
+      ['palpitations','Palpitations before syncope','palpitations before syncope',4],
+      ['heart','Abnormal ECG and/or heart disease','abnormal ECG and/or heart disease',3],
+      ['effort','Syncope during effort','syncope during effort',3],
+      ['supine','Syncope while supine','syncope while supine',2],
+      ['autonomic','Autonomic prodrome (nausea/vomiting)','autonomic prodrome',-1],
+      ['precipitant','Predisposing/precipitating factors (warm or crowded place, prolonged standing, fear/pain/emotion)','predisposing/precipitating factors',-1]
+    ],
+    result: score => `${score} (${score >= 3 ? '3 or more, suggests cardiac syncope' : 'below 3, does not suggest cardiac syncope'})`
+  },
+  oesil: {
+    title:'OESIL Score', noteLabel:'OESIL score', showPoints:true,
+    criteria:[
+      ['age','Age >65 years','age >65',1],
+      ['cvd','History of cardiovascular disease (structural heart disease, heart failure, PAD, stroke/TIA)','history of cardiovascular disease',1],
+      ['prodrome','Syncope without prodrome','no prodrome',1],
+      ['ecg','Abnormal ECG','abnormal ECG',1]
+    ],
+    result: score => `${score}/4 (${score >= 2 ? 'higher' : 'low'} risk)`
+  }
+};
+
+const MODULE_TOOLS = {
+  dvt: ['wells_dvt','wells_pe','perc'],
+  chest_pain: ['wells_dvt','wells_pe','perc'],
+  sob: ['wells_dvt','wells_pe','perc'],
+  syncope: ['boston','sfsr','csrs','egsys','oesil']
+};
+
+// key: tool key, value: {on, met:Set of criterion keys}. Only switched-on tools reach the note.
+let toolState = {};
+
+function buildDecisionTools(moduleKey, container) {
+  toolState = {};
+  const keys = MODULE_TOOLS[moduleKey];
+  if (!keys) return;
+  let html = `<div class="section">
+    <div class="section-header open" onclick="toggleSection(this)">
+      <div class="section-title"><div class="section-dot active"></div>Clinical Decision Tools</div>
+      <span class="chevron" style="transform:rotate(180deg)">▼</span>
+    </div>
+    <div class="section-body open">
+    <div style="font-size:16px;color:var(--text3);margin-bottom:10px;">Switch on each tool you used. Only switched-on tools are included in the note.</div>`;
+  keys.forEach(key => {
+    const tool = DECISION_TOOLS[key];
+    toolState[key] = {on:false, met:new Set()};
+    html += `<div class="tool-card" data-tool="${key}">
+      <div class="tool-head"><span>${tool.title}</span><div class="toggle" onclick="toggleDecisionTool('${key}',this)"></div></div>
+      <div class="tool-body" style="display:none;">`;
+    tool.criteria.forEach(([crit, text, , points]) => {
+      const pts = tool.showPoints ? ` (${points > 0 ? '+' : ''}${points})` : '';
+      html += `<label><input type="checkbox" data-crit="${crit}" onchange="toggleCriterion('${key}',this)"><span>${text}${pts}</span></label>`;
+    });
+    html += `<div class="tool-result">${toolSummary(key)}</div></div></div>`;
+  });
+  container.insertAdjacentHTML('beforeend', html + `</div></div>`);
 }
 
-function calcWells(id) {
-  let score = 0;
-  const criteria = ['active_cancer','paralysis','bedridden','tenderness','swollen','calf_diff','pitting','collateral','prev_dvt','alt_dx'];
-  const points = [1,1,1,1,1,1,1,1,1,-2];
-  const positive = [];
-  criteria.forEach((c, i) => {
-    const checked = document.getElementById(`${id}_${c}`)?.checked;
-    if (checked) {
-      score += points[i];
-      const labels = {
-        'active_cancer': 'active cancer',
-        'paralysis': 'paralysis/paresis/immobilisation',
-        'bedridden': 'bedridden >3 days or recent surgery',
-        'tenderness': 'deep venous tenderness',
-        'swollen': 'entire leg swollen',
-        'calf_diff': 'calf difference >3cm',
-        'pitting': 'pitting oedema',
-        'collateral': 'collateral veins',
-        'prev_dvt': 'previous DVT',
-        'alt_dx': 'alternative diagnosis likely'
-      };
-      positive.push(labels[c]);
-    }
-  });
-  const resultEl = document.getElementById(`${id}_result`);
-  let interpretation = '';
-  if (score <= 0) interpretation = 'Low probability (DVT unlikely)';
-  else if (score === 1 || score === 2) interpretation = 'Moderate probability';
-  else interpretation = 'High probability (DVT likely)';
-  resultEl.textContent = `Score: ${score} (${interpretation})`;
-  
-  if (positive.length > 0) {
-    examFindings[id] = `Wells score for DVT: ${score} (${interpretation}). Positive criteria: ${positive.join(', ')}.`;
-  } else {
-    examFindings[id] = `Wells score for DVT: ${score} (${interpretation}). No positive criteria.`;
-  }
+function toggleDecisionTool(key, el) {
+  const on = toolState[key].on = !toolState[key].on;
+  el.classList.toggle('on', on);
+  el.closest('.tool-card').querySelector('.tool-body').style.display = on ? 'block' : 'none';
+  markExamDirty();
 }
 
-function calcPERC(id) {
-  let score = 0;
-  const criteria = ['age','hr','sats','hemoptysis','estrogen','surgery','unilateral','trauma'];
-  const positive = [];
-  criteria.forEach(c => {
-    const checked = document.getElementById(`${id}_${c}`)?.checked;
-    if (checked) {
-      score += 1;
-      const labels = {
-        'age': 'age ≥50',
-        'hr': 'HR ≥100',
-        'sats': 'O2 sat <95%',
-        'hemoptysis': 'haemoptysis',
-        'estrogen': 'oestrogen use',
-        'surgery': 'prior DVT/PE',
-        'unilateral': 'unilateral leg swelling',
-        'trauma': 'recent surgery/trauma'
-      };
-      positive.push(labels[c]);
+function toggleCriterion(key, input) {
+  const card = input.closest('.tool-card');
+  const met = toolState[key].met;
+  const crit = input.dataset.crit;
+  if (input.checked) {
+    met.add(crit);
+    const exclusive = DECISION_TOOLS[key].exclusive;
+    if (exclusive && exclusive.includes(crit)) {
+      exclusive.filter(c => c !== crit).forEach(other => {
+        met.delete(other);
+        card.querySelector(`input[data-crit="${other}"]`).checked = false;
+      });
     }
-  });
-  const resultEl = document.getElementById(`${id}_result`);
-  const interpretation = score === 0 ? 'PERC negative, PE can be excluded' : 'PERC positive, further workup required';
-  resultEl.textContent = `Score: ${score}/8 (${interpretation})`;
-  
-  if (positive.length > 0) {
-    examFindings[id] = `PERC score: ${score}/8 (${interpretation}). Positive criteria: ${positive.join(', ')}.`;
   } else {
-    examFindings[id] = `PERC score: 0/8 (PERC negative, PE can be excluded). No positive criteria.`;
+    met.delete(crit);
   }
+  card.querySelector('.tool-result').textContent = toolSummary(key);
+  markExamDirty();
+}
+
+function toolSummary(key) {
+  const tool = DECISION_TOOLS[key];
+  const score = tool.criteria.reduce((sum, [crit, , , points]) => sum + (toolState[key].met.has(crit) ? points : 0), 0);
+  return tool.result(score);
+}
+
+function generateDecisionToolOutput() {
+  return Object.entries(toolState).filter(([, state]) => state.on).map(([key, state]) => {
+    const tool = DECISION_TOOLS[key];
+    const met = tool.criteria.filter(([crit]) => state.met.has(crit)).map(c => c[2]);
+    const detail = met.length ? `Positive criteria: ${met.join(', ')}.` : 'No positive criteria.';
+    return `${tool.noteLabel}: ${toolSummary(key)}. ${detail}\n`;
+  }).join('');
 }
 
 // ============================================================
@@ -2581,8 +2728,8 @@ function generateOutput() {
     const normal = [];
     
     active.forEach(f => {
-      if (f.type === 'dropdown' || f.type === 'multi-dropdown' || f.type === 'wells-calculator' || f.type === 'perc-calculator') {
-        // Dropdown or calculator field - value stored directly in examFindings
+      if (f.type === 'dropdown' || f.type === 'multi-dropdown') {
+        // Dropdown field - value stored directly in examFindings
         // Include if value exists and is not empty string
         const val = examFindings[f.id];
         if (val && val !== '') {
@@ -2772,13 +2919,11 @@ function generateOutput() {
       const dvtInspText = moduleSection('dvt_inspection');
       const dvtPalpText = moduleSection('dvt_palpation');
       const dvtMeasText = moduleSection('dvt_measurement');
-      const dvtSpecialText = moduleSection('dvt_special');
       const dvtPulsesText = moduleSection('dvt_pulses');
       const dvtRespText = moduleSection('dvt_resp');
       if (dvtInspText) output += 'Lower Limb Inspection: ' + dvtInspText + '\n';
       if (dvtPalpText) output += 'Lower Limb Palpation: ' + dvtPalpText + '\n';
       if (dvtMeasText) output += 'Limb Measurements: ' + dvtMeasText + '\n';
-      if (dvtSpecialText) output += 'DVT Assessment: ' + dvtSpecialText + '\n';
       if (dvtPulsesText) output += 'Peripheral Pulses: ' + dvtPulsesText + '\n';
       if (dvtRespText) output += 'Respiratory (PE Screen): ' + dvtRespText + '\n';
     }
@@ -2836,6 +2981,9 @@ function generateOutput() {
 
   // Substance use / intoxication / withdrawal
   if (complaint === 'substance') output += generateSubstanceOutput(examFindings);
+
+  // Clinical decision tools (only those switched on)
+  output += generateDecisionToolOutput();
 
   // PSYCHIATRIC
   if (examSectionEnabled['psychiatric']) {
@@ -2940,6 +3088,10 @@ function formatSectionLabel(key) {
 }
 
 function getSynthesisText(complaint) {
+  const used = key => toolState[key] && toolState[key].on;
+  const dvtLine = used('wells_dvt') ? 'Wells score documented above; no' : 'No';
+  const peCited = (used('wells_pe') ? 'Wells PE score documented above; ' : '') + (used('perc') ? 'PERC score documented above; ' : '');
+  const peLine = peCited ? peCited + 'no' : 'No';
   const synthMap = {
     chest_pain: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
 ACS: No diaphoresis at rest, no new S3, no new murmur, no signs of heart failure.
@@ -3038,8 +3190,8 @@ Vertebral artery dissection: No focal neurological deficit, no ataxia, no poster
 Epidural abscess: No fever, no focal neurological deficit, no bowel or bladder dysfunction.
 Abnormalities noted above addressed in MDM.`,
     dvt: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-DVT: Wells score documented above; no unilateral calf swelling, no palpable cord, no significant limb asymmetry.
-PE: PERC score documented above; no tachypnoea, no hypoxia, no unilateral leg swelling.
+DVT: ${dvtLine} unilateral calf swelling, no palpable cord, no significant limb asymmetry.
+PE: ${peLine} tachypnoea, no hypoxia, no unilateral leg swelling.
 Arterial insufficiency: Pulses present bilaterally, capillary refill normal, no limb pallor or coolness.
 Compartment syndrome: No severe pain out of proportion, no tense compartments, no motor or sensory deficit.
 Necrotising fasciitis: No crepitus, no systemic toxicity, no rapidly progressing erythema with bullae.
@@ -3111,6 +3263,7 @@ function resetAll() {
   document.getElementById('complaint-select').value = 'none';
   document.getElementById('complaint-module-container').innerHTML = '';
   abscessState = {};
+  toolState = {};
   Object.keys(examFindings).forEach(k => { examFindings[k] = 'normal'; });
   synthesisEnabled = false;
   document.getElementById('toggle-synthesis').classList.remove('on');
@@ -3185,42 +3338,6 @@ function buildModuleHTML(moduleKey, title, sectionDefs) {
           html += `<option value="${opt}">${capitalizeFirst(opt)}</option>`;
         });
         html += `</select></div>`;
-      } else if (f.type === 'wells-calculator') {
-        // Wells DVT calculator
-        examFindings[f.id] = 'Wells score for DVT: 0 (Low probability (DVT unlikely)). No positive criteria.';
-        html += `<div class="field-group" style="margin-bottom:10px;">
-          <div class="field-label" onclick="toggleCalculator('calc-${f.id}')" style="cursor:pointer;user-select:none;">${f.label} <span style="font-size:12px;color:var(--text3);">(click to expand)</span></div>
-          <div id="calc-${f.id}" style="display:none;margin-top:8px;padding:10px;background:var(--surface2);border-radius:6px;">
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_active_cancer" onchange="calcWells('${f.id}')"> Active cancer (1 point)</label></div>
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_paralysis" onchange="calcWells('${f.id}')"> Paralysis, paresis, or recent plaster immobilisation (1 point)</label></div>
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_bedridden" onchange="calcWells('${f.id}')"> Bedridden >3 days or major surgery within 12 weeks (1 point)</label></div>
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_tenderness" onchange="calcWells('${f.id}')"> Localised tenderness along deep venous system (1 point)</label></div>
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_swollen" onchange="calcWells('${f.id}')"> Entire leg swollen (1 point)</label></div>
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_calf_diff" onchange="calcWells('${f.id}')"> Calf swelling >3cm compared to asymptomatic leg (1 point)</label></div>
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_pitting" onchange="calcWells('${f.id}')"> Pitting oedema confined to symptomatic leg (1 point)</label></div>
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_collateral" onchange="calcWells('${f.id}')"> Collateral superficial veins (non-varicose) (1 point)</label></div>
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_prev_dvt" onchange="calcWells('${f.id}')"> Previously documented DVT (1 point)</label></div>
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_alt_dx" onchange="calcWells('${f.id}')"> Alternative diagnosis at least as likely (-2 points)</label></div>
-            <div style="margin-top:12px;font-weight:bold;font-size:16px;" id="${f.id}_result">Score: 0 (Low probability)</div>
-          </div>
-        </div>`;
-      } else if (f.type === 'perc-calculator') {
-        // PERC calculator
-        examFindings[f.id] = 'PERC score: 0/8 (PERC negative, PE can be excluded). No positive criteria.';
-        html += `<div class="field-group" style="margin-bottom:10px;">
-          <div class="field-label" onclick="toggleCalculator('calc-${f.id}')" style="cursor:pointer;user-select:none;">${f.label} <span style="font-size:12px;color:var(--text3);">(click to expand)</span></div>
-          <div id="calc-${f.id}" style="display:none;margin-top:8px;padding:10px;background:var(--surface2);border-radius:6px;">
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_age" onchange="calcPERC('${f.id}')"> Age ≥50 years (1 point)</label></div>
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_hr" onchange="calcPERC('${f.id}')"> Heart rate ≥100 bpm (1 point)</label></div>
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_sats" onchange="calcPERC('${f.id}')"> O2 saturation <95% (1 point)</label></div>
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_hemoptysis" onchange="calcPERC('${f.id}')"> Haemoptysis (1 point)</label></div>
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_estrogen" onchange="calcPERC('${f.id}')"> Oestrogen use (1 point)</label></div>
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_surgery" onchange="calcPERC('${f.id}')"> Prior DVT or PE (1 point)</label></div>
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_unilateral" onchange="calcPERC('${f.id}')"> Unilateral leg swelling (1 point)</label></div>
-            <div style="margin-bottom:8px;"><label><input type="checkbox" id="${f.id}_trauma" onchange="calcPERC('${f.id}')"> Surgery or trauma ≤4 weeks requiring treatment with general anaesthesia (1 point)</label></div>
-            <div style="margin-top:12px;font-weight:bold;font-size:16px;" id="${f.id}_result">Score: 0 (PERC negative, PE can be excluded)</div>
-          </div>
-        </div>`;
       } else {
         // Normal toggle field
         examFindings[f.id] = 'normal';
@@ -4003,10 +4120,6 @@ function buildDVTModule(container) {
     dvt_measurement: [
       {id:'dvt_circum', normal:'Calf circumference measured at 10cm below tibial tuberosity: R ___ cm, L ___ cm (difference less than 3cm)', abnormal:'Calf circumference difference greater than 3cm, concern for DVT'}
     ],
-    dvt_special: [
-      {id:'dvt_wells', type:'wells-calculator', label:'Wells Score for DVT'},
-      {id:'dvt_perc', type:'perc-calculator', label:'PERC Score for PE'}
-    ],
     dvt_pulses: [
       {id:'dvt_dorsalis', normal:'Dorsalis pedis and posterior tibial pulses palpable bilaterally', abnormal:'Pulses diminished or absent on ___'},
       {id:'dvt_capref', normal:'Capillary refill less than 2 seconds bilaterally', abnormal:'Capillary refill delayed on ___'}
@@ -4021,7 +4134,6 @@ function buildDVTModule(container) {
     {key:'dvt_inspection',title:'Inspection'},
     {key:'dvt_palpation',title:'Palpation'},
     {key:'dvt_measurement',title:'Limb Measurements'},
-    {key:'dvt_special',title:'Special Tests / Scores'},
     {key:'dvt_pulses',title:'Pulses / Perfusion'},
     {key:'dvt_resp',title:'Respiratory (PE Screen)'}
   ];
