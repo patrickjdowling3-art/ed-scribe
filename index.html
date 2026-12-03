@@ -419,7 +419,7 @@
 
   .finding-row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
     padding: 5px 8px;
     cursor: pointer;
@@ -659,6 +659,7 @@
     font-size: 16px;
   }
   .tool-sex { margin-top: 10px; }
+  .exam-joints { margin: 4px 0 8px 22px; }
   .tool-hint { font-size: 13px; color: var(--text3); margin-bottom: 4px; }
   .tool-result { margin-top: 12px; font-weight: bold; font-size: 16px; }
 
@@ -1146,6 +1147,27 @@
 // DATA DEFINITIONS
 // ============================================================
 
+// Joints offered wherever a joint is picked: Joint Pain exam, ROS joint items and exam joint lists
+const JOINT_OPTIONS = [
+  'shoulder (right)','shoulder (left)','elbow (right)','elbow (left)',
+  'wrist (right)','wrist (left)',
+  'metacarpophalangeal joints (right)','metacarpophalangeal joints (left)',
+  'proximal interphalangeal joints (right)','proximal interphalangeal joints (left)',
+  'distal interphalangeal joints (right)','distal interphalangeal joints (left)',
+  'hip (right)','hip (left)','knee (right)','knee (left)',
+  'ankle (right)','ankle (left)',
+  'metatarsophalangeal joints (right)','metatarsophalangeal joints (left)',
+  'first metatarsophalangeal joint / big toe (right)','first metatarsophalangeal joint / big toe (left)',
+  'sacroiliac joint (right)','sacroiliac joint (left)',
+  'sternoclavicular joint','acromioclavicular joint (right)','acromioclavicular joint (left)',
+  'temporomandibular joint'
+];
+// 'knee (right)' -> 'right knee', as written in the note
+function formatJoint(joint) {
+  return joint.replace(/^(.*) \((right|left)\)$/, '$2 $1');
+}
+const JOINT_NAMES = JOINT_OPTIONS.map(formatJoint);
+
 const ROS_SYSTEMS = {
   constitutional: {
     label: 'Constitutional',
@@ -1300,16 +1322,16 @@ const ROS_SYSTEMS = {
         ]
       },
       'joint pain': {
-        type: 'fields',
-        fields: ['joint','laterality']
+        type: 'mixed',
+        fields: [{name: 'joints', type: 'chips', options: JOINT_NAMES}]
       },
       'joint swelling': {
-        type: 'fields',
-        fields: ['joint','laterality']
+        type: 'mixed',
+        fields: [{name: 'joints', type: 'chips', options: JOINT_NAMES}]
       },
       'joint stiffness': {
-        type: 'fields',
-        fields: ['joint','laterality']
+        type: 'mixed',
+        fields: [{name: 'joints', type: 'chips', options: JOINT_NAMES}]
       },
       'muscle aches or myalgia': {
         type: 'fields',
@@ -2395,10 +2417,27 @@ function buildBackPainModule(container) {
   container.innerHTML = html;
 }
 
+// Joints picked for exam findings marked abnormal: {findingId: ['right knee', ...]}
+const examJoints = {};
+
+function toggleExamJoint(el, id) {
+  el.classList.toggle('selected');
+  examJoints[id] = [...el.parentElement.querySelectorAll('.chip.selected')].map(c => c.dataset.value);
+  markExamDirty();
+}
+
+// " of the right knee and left ankle" (or with another joining word), or '' when no joints are picked
+function jointsFor(id, word = 'of') {
+  const joints = examJoints[id] || [];
+  return joints.length ? ` ${word} the ${joinAnd(joints)}` : '';
+}
+
 function toggleExamFindingData(module, section, id, el) {
   const current = examFindings[id] || 'normal';
   const next = current === 'normal' ? 'abnormal' : current === 'abnormal' ? 'omit' : 'normal';
   examFindings[id] = next;
+  const jointList = document.getElementById('ejl-' + id);
+  if (jointList) jointList.style.display = next === 'abnormal' ? 'flex' : 'none';
   const finding = window.examData[module][section].find(f => f.id === id);
   const textEl = document.getElementById('efit-' + id);
   el.classList.remove('selected', 'omit');
@@ -3568,6 +3607,11 @@ function buildModuleHTML(moduleKey, title, sectionDefs) {
           <div class="fi-dot"></div>
           <div class="fi-text" id="efit-${f.id}">${f.normal}</div>
         </div>`;
+        if (f.joints) {
+          examJoints[f.id] = [];
+          html += `<div class="chip-list exam-joints" id="ejl-${f.id}" style="display:none;">${JOINT_NAMES.map(j =>
+            `<div class="chip" data-value="${j}" onclick="toggleExamJoint(this,'${f.id}')">${capitalizeFirst(j)}</div>`).join('')}</div>`;
+        }
       }
     });
     html += `</div>`;
@@ -4461,7 +4505,7 @@ function generateRashOutput(examFindings) {
   // Associated findings
   const assocParts = [];
   if (examFindings['rash_joint'] !== 'omit') {
-    if (examFindings['rash_joint'] === 'abnormal') assocParts.push('joint swelling or arthritis noted');
+    if (examFindings['rash_joint'] === 'abnormal') assocParts.push('joint swelling or arthritis noted' + jointsFor('rash_joint', 'at'));
     else assocParts.push('no joint swelling or arthritis');
   }
   if (examFindings['rash_photo'] !== 'omit') {
@@ -4565,7 +4609,7 @@ function generateJointPainOutput(examFindings) {
 
   // Inspection
   const inspAbn = [], inspNrm = [];
-  if (examFindings['jp_swelling']      === 'abnormal') inspAbn.push('visible joint swelling');
+  if (examFindings['jp_swelling']      === 'abnormal') inspAbn.push('visible joint swelling' + jointsFor('jp_swelling'));
   else if (examFindings['jp_swelling'] !== 'omit')     inspNrm.push('no visible swelling');
   if (examFindings['jp_erythema']      === 'abnormal') inspAbn.push('periarticular erythema');
   else if (examFindings['jp_erythema'] !== 'omit')     inspNrm.push('no erythema');
@@ -4579,9 +4623,9 @@ function generateJointPainOutput(examFindings) {
   const palpAbn = [], palpNrm = [];
   if (examFindings['jp_warmth']       === 'abnormal') palpAbn.push('increased warmth');
   else if (examFindings['jp_warmth']  !== 'omit')     palpNrm.push('no increased warmth');
-  if (examFindings['jp_effusion']     === 'abnormal') palpAbn.push('a palpable effusion');
+  if (examFindings['jp_effusion']     === 'abnormal') palpAbn.push('a palpable effusion' + jointsFor('jp_effusion'));
   else if (examFindings['jp_effusion']!== 'omit')     palpNrm.push('no effusion');
-  if (examFindings['jp_joint_tender'] === 'abnormal') palpAbn.push('joint line tenderness');
+  if (examFindings['jp_joint_tender'] === 'abnormal') palpAbn.push('joint line tenderness' + jointsFor('jp_joint_tender', 'at'));
   else if (examFindings['jp_joint_tender'] !== 'omit') palpNrm.push('no joint line tenderness');
   if (examFindings['jp_crepitus']     === 'abnormal') palpAbn.push('crepitus on movement');
   else if (examFindings['jp_crepitus']!== 'omit')     palpNrm.push('no crepitus');
@@ -4591,7 +4635,7 @@ function generateJointPainOutput(examFindings) {
 
   // Range of motion
   const romParts = [];
-  if (examFindings['jp_rom_active']   === 'abnormal') romParts.push('active range of motion is restricted or painful');
+  if (examFindings['jp_rom_active']   === 'abnormal') romParts.push('active range of motion is restricted or painful' + jointsFor('jp_rom_active', 'at'));
   else if (examFindings['jp_rom_active'] !== 'omit')  romParts.push('active range of motion is preserved and pain-free');
   if (examFindings['jp_rom_passive']  === 'abnormal') romParts.push('passive range of motion is also reduced');
   else if (examFindings['jp_rom_passive'] !== 'omit') romParts.push('passive range of motion is preserved');
@@ -4738,7 +4782,7 @@ function buildRashModule(container) {
       {id:'rash_nodes', normal:'No lymphadenopathy', abnormal:'Lymphadenopathy present: ___ (location and characteristics)'}
     ],
     associated: [
-      {id:'rash_joint', normal:'No joint swelling or arthritis', abnormal:'Joint swelling or arthritis present'},
+      {id:'rash_joint', joints:true, normal:'No joint swelling or arthritis', abnormal:'Joint swelling or arthritis present'},
       {id:'rash_photo', normal:'No photosensitivity reported', abnormal:'Photosensitivity or photo-distributed rash'},
       {id:'rash_angioedema', normal:'No angioedema or facial swelling', abnormal:'Angioedema present, airway monitored'}
     ],
@@ -4887,20 +4931,7 @@ function buildJointPainModule(container) {
       {id:'jp_vitals', normal:'Vital signs stable, afebrile',            abnormal:'Febrile or haemodynamically unstable (septic arthritis excluded?)'}
     ],
     joint_selection: [
-      {id:'jp_joints', type:'chip-list', label:'Affected joint(s)', options:[
-        'shoulder (right)','shoulder (left)','elbow (right)','elbow (left)',
-        'wrist (right)','wrist (left)',
-        'metacarpophalangeal joints (right)','metacarpophalangeal joints (left)',
-        'proximal interphalangeal joints (right)','proximal interphalangeal joints (left)',
-        'distal interphalangeal joints (right)','distal interphalangeal joints (left)',
-        'hip (right)','hip (left)','knee (right)','knee (left)',
-        'ankle (right)','ankle (left)',
-        'metatarsophalangeal joints (right)','metatarsophalangeal joints (left)',
-        'first metatarsophalangeal joint / big toe (right)','first metatarsophalangeal joint / big toe (left)',
-        'sacroiliac joint (right)','sacroiliac joint (left)',
-        'sternoclavicular joint','acromioclavicular joint (right)','acromioclavicular joint (left)',
-        'temporomandibular joint'
-      ]},
+      {id:'jp_joints', type:'chip-list', label:'Affected joint(s)', options:JOINT_OPTIONS},
       {id:'jp_distribution', type:'dropdown', label:'Arthropathy distribution', options:[
         'monoarticular (single joint)','oligoarticular (2–4 joints)',
         'polyarticular (5 or more joints)','symmetric bilateral pattern',
@@ -4908,20 +4939,20 @@ function buildJointPainModule(container) {
       ]}
     ],
     inspection: [
-      {id:'jp_swelling',      normal:'No visible joint swelling',                  abnormal:'Visible joint swelling noted'},
+      {id:'jp_swelling', joints:true,      normal:'No visible joint swelling',                  abnormal:'Visible joint swelling noted'},
       {id:'jp_erythema',      normal:'No periarticular erythema',                  abnormal:'Periarticular erythema present'},
       {id:'jp_deformity',     normal:'No visible deformity or malalignment',       abnormal:'Visible deformity or malalignment noted'},
       {id:'jp_muscle_wasting',normal:'No periarticular muscle wasting',            abnormal:'Periarticular muscle wasting present'}
     ],
     palpation: [
       {id:'jp_warmth',      normal:'No increased warmth over the affected joint(s)',             abnormal:'Increased warmth over the affected joint(s)'},
-      {id:'jp_effusion',    normal:'No joint effusion appreciated',                              abnormal:'Joint effusion palpable'},
-      {id:'jp_joint_tender',normal:'No joint line tenderness',                                   abnormal:'Joint line tenderness on palpation'},
+      {id:'jp_effusion', joints:true,    normal:'No joint effusion appreciated',                              abnormal:'Joint effusion palpable'},
+      {id:'jp_joint_tender', joints:true,normal:'No joint line tenderness',                                   abnormal:'Joint line tenderness on palpation'},
       {id:'jp_peri_tender', normal:'No periarticular (tendon or bursal) tenderness',             abnormal:'Periarticular tenderness — consistent with tendon or bursal pathology rather than intra-articular source'},
       {id:'jp_crepitus',    normal:'No crepitus on movement',                                    abnormal:'Crepitus appreciated on movement'}
     ],
     range_of_motion: [
-      {id:'jp_rom_active',  normal:'Active range of motion preserved and pain-free',   abnormal:'Active range of motion restricted or painful'},
+      {id:'jp_rom_active', joints:true,  normal:'Active range of motion preserved and pain-free',   abnormal:'Active range of motion restricted or painful'},
       {id:'jp_rom_passive', normal:'Passive range of motion preserved',                abnormal:'Passive range of motion reduced'},
       {id:'jp_pain_arc',    normal:'No painful arc on range of motion',                abnormal:'Painful arc present — rotator cuff or subacromial pathology?'},
       {id:'jp_end_range',   normal:'No laxity on end-range stress testing in any plane',abnormal:'Laxity on stress testing, raising concern for ligamentous injury'}
