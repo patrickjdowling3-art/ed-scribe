@@ -187,7 +187,7 @@ These are drafts. The presenting complaint itself is left out (e.g. no "chest pa
 ### Joint Pain / Arthritis
 - Musculoskeletal: joint swelling, joint stiffness, muscle aches or myalgia, limited range of motion
 - Constitutional: fever, chills
-- Skin: rash
+- Skin: rash, wound or laceration (covers skin breaks and wounds)
 - Eyes: eye redness
 - GU: dysuria, urethral discharge [M], vaginal discharge [F]
 - GI: diarrhoea
@@ -210,7 +210,8 @@ These are drafts. The presenting complaint itself is left out (e.g. no "chest pa
 - Cardiovascular: syncope or near-syncope, palpitations, chest pain
 - Respiratory: shortness of breath
 - Constitutional: unintentional weight loss, fatigue
-- Hematologic: easy bruising
+- Skin: jaundice or icterus
+- Hematologic: easy bruising, fatigue or pallor
 
 ## Out of scope
 
