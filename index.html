@@ -660,6 +660,33 @@
   }
   .tool-sex { margin-top: 10px; }
   .exam-joints { margin: 4px 0 8px 22px; }
+  .lab-row {
+    display: grid;
+    grid-template-columns: minmax(90px, 1fr) 110px auto;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 6px;
+  }
+  .lab-row > label { font-size: 15px; color: var(--text2); }
+  .lab-row input[type="text"] { padding: 8px 10px; text-align: center; }
+  .lab-flags { margin-top: 0; flex-wrap: nowrap; }
+  .lab-flags .chip { padding: 6px 11px; }
+  .lab-group { margin: 10px 0 4px; }
+  .lab-switch-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 5px 0; font-size: 15px; }
+  .lab-comp-body { padding-left: 12px; }
+  .lab-textline { grid-template-columns: minmax(90px, 1fr) 160px; }
+  .lab-trop-row { grid-template-columns: 1fr 1fr auto; }
+  .lab-gas-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+  .lab-gas-remove { width: auto; padding: 4px 10px; margin: 0; font-size: 13px; }
+  .lab-hint { font-size: 13px; color: var(--orange); margin: 2px 0 8px; }
+  .lab-hint:empty { display: none; }
+  .labs-block {
+    display: block;
+    white-space: pre;
+    overflow-x: auto;
+    font-family: Consolas, 'Courier New', monospace;
+    font-size: 13px;
+  }
   .tool-hint { font-size: 13px; color: var(--text3); margin-bottom: 4px; }
   .tool-result { margin-top: 12px; font-weight: bold; font-size: 16px; }
 
@@ -765,6 +792,7 @@
 <div class="tab-bar">
   <button class="tab active" onclick="showTab('exam')">Assessment</button>
   <button class="tab" onclick="showTab('pocus')">POCUS</button>
+  <button class="tab" onclick="showTab('labs')">Labs</button>
   <button class="tab" onclick="showTab('output')">Output</button>
 </div>
 
@@ -1132,6 +1160,12 @@
     </div>
   </div>
 </div><!-- end pocus panel -->
+
+<!-- ======================== LABS PANEL ======================== -->
+<div id="panel-labs" class="panel">
+  <div class="info-box">Type results as reported. Tap L or H only if the lab report flags the value. Anything left blank is left out of the note.</div>
+  <div id="labs-container"></div>
+</div><!-- end labs panel -->
 
 <div id="panel-output" class="panel">
   <button class="btn btn-primary" onclick="generateOutput()">Generate Note</button>
@@ -1562,6 +1596,7 @@ const examFindings = {};
 window.addEventListener('DOMContentLoaded', () => {
   initROS();
   initExamSectionToggles();
+  buildLabsTab();
 });
 
 // ============================================================
@@ -1861,6 +1896,556 @@ function checkPocusAutoEnable() {
   });
   const comments = document.getElementById('pocus-comments');
   if (hasSelection || (comments && comments.value.trim())) togglePocus();
+}
+
+
+// ============================================================
+// LABS
+// ============================================================
+// Every test is defined here; the Labs tab is drawn from this list.
+// Item kinds: 'value' (typed result + optional L/H flag), 'choice' (single-choice chips),
+// 'group' (a "normal" switch or individual component switches), 'text' (free text).
+const LAB_PANELS = [
+  {key:'fbc', title:'Full Blood Count', items:[
+    {kind:'value', key:'wbc', label:'WBC', short:'WBC', unit:''},
+    {kind:'value', key:'hb', label:'Hb', short:'Hb', unit:'g/L'},
+    {kind:'value', key:'hct', label:'Hct', short:'Hct', unit:'L/L'},
+    {kind:'value', key:'plt', label:'Platelets', short:'Plt', unit:''},
+    {kind:'group', key:'diff', label:'Differential', normalText:'Normal differential', items:[
+      {kind:'value', key:'neut', label:'Neutrophils', short:'Neut', unit:''},
+      {kind:'value', key:'lymph', label:'Lymphocytes', short:'Lymph', unit:''},
+      {kind:'value', key:'mono', label:'Monocytes', short:'Mono', unit:''},
+      {kind:'value', key:'eos', label:'Eosinophils', short:'Eos', unit:''},
+      {kind:'value', key:'baso', label:'Basophils', short:'Baso', unit:''}
+    ]},
+    {kind:'group', key:'indices', label:'Red cell indices', normalText:'Normal red cell indices', items:[
+      {kind:'value', key:'mcv', label:'MCV', short:'MCV', unit:'fL'},
+      {kind:'value', key:'mch', label:'MCH', short:'MCH', unit:'pg'},
+      {kind:'value', key:'mchc', label:'MCHC', short:'MCHC', unit:'g/L'},
+      {kind:'value', key:'rdw', label:'RDW', short:'RDW', unit:'%'}
+    ]}
+  ]},
+  {key:'chem', title:'Chemistry', items:[
+    {kind:'value', key:'na', label:'Sodium', short:'Na', unit:'mmol/L'},
+    {kind:'value', key:'k', label:'Potassium', short:'K', unit:'mmol/L'},
+    {kind:'value', key:'cl', label:'Chloride', short:'Cl', unit:'mmol/L'},
+    {kind:'value', key:'hco3', label:'Bicarbonate', short:'HCO3', unit:'mmol/L'},
+    {kind:'value', key:'urea', label:'Urea', short:'Urea', unit:'mmol/L'},
+    {kind:'value', key:'creat', label:'Creatinine', short:'Creat', unit:'µmol/L'},
+    {kind:'value', key:'egfr', label:'eGFR', short:'eGFR', unit:'mL/min/1.73m²'},
+    {kind:'value', key:'glucose', label:'Glucose', short:'Glucose', unit:'mmol/L'},
+    {kind:'value', key:'ca', label:'Corrected calcium', short:'Ca (corr)', unit:'mmol/L'},
+    {kind:'value', key:'alb', label:'Albumin', short:'Albumin', unit:'g/L'},
+    {kind:'value', key:'prot', label:'Total protein', short:'Protein', unit:'g/L'},
+    {kind:'value', key:'bili', label:'Bilirubin', short:'Bili', unit:'µmol/L'},
+    {kind:'value', key:'alt', label:'ALT', short:'ALT', unit:'U/L'},
+    {kind:'value', key:'ast', label:'AST', short:'AST', unit:'U/L'},
+    {kind:'value', key:'alp', label:'ALP', short:'ALP', unit:'U/L'},
+    {kind:'value', key:'ggt', label:'GGT', short:'GGT', unit:'U/L'}
+  ]},
+  {key:'cardiac', title:'Cardiac and Inflammatory', items:[
+    {kind:'choice', key:'trop_type', label:'Troponin', options:[['I','Troponin I'],['T','Troponin T']]},
+    {kind:'troponin'},
+    {kind:'choice', key:'bnp_type', label:'BNP type', options:[['BNP','BNP'],['NT-proBNP','NT-proBNP']]},
+    {kind:'value', key:'bnp', label:'BNP / NT-proBNP', short:'BNP', unit:'ng/L'},
+    {kind:'value', key:'crp', label:'CRP', short:'CRP', unit:'mg/L'},
+    {kind:'value', key:'esr', label:'ESR', short:'ESR', unit:'mm/h'},
+    {kind:'value', key:'ddimer', label:'D-dimer', short:'D-dimer', unit:''},
+    {kind:'choice', key:'ddimer_unit', label:'D-dimer units', options:[['ng/mL FEU','ng/mL FEU'],['µg/mL FEU','µg/mL FEU'],['mg/L FEU','mg/L FEU']]}
+  ]},
+  {key:'other_bloods', title:'Other Bloods', items:[
+    {kind:'value', key:'hcg', label:'β-hCG (serum)', short:'β-hCG', unit:'IU/L'},
+    {kind:'choice', key:'hcg_urine', label:'β-hCG (urine)', options:[['positive','Positive'],['negative','Negative']]},
+    {kind:'value', key:'mg', label:'Magnesium', short:'Mg', unit:'mmol/L'},
+    {kind:'value', key:'phos', label:'Phosphate', short:'Phosphate', unit:'mmol/L'}
+  ]},
+  {key:'gas', title:'Blood Gas', items:[
+    {kind:'gas'}
+  ]},
+  {key:'ua', title:'Urinalysis', items:[
+    {kind:'choice', key:'ua_colour', label:'Colour', options:['colourless','pale yellow','straw','yellow','dark yellow','amber','orange','red','brown','green'].map(c => [c, capitalizeFirst(c)])},
+    {kind:'textline', key:'ua_colour_other', label:'Other colour'},
+    {kind:'choice', key:'ua_clarity', label:'Clarity', options:[['clear','Clear'],['slightly cloudy','Slightly cloudy'],['cloudy','Cloudy'],['turbid','Turbid']]},
+    {kind:'textline', key:'ua_sg', label:'Specific gravity', numeric:true},
+    {kind:'textline', key:'ua_ph', label:'pH', numeric:true},
+    {kind:'dipstick', key:'dipstick', normalText:'Normal dipstick', items:[
+      {kind:'choice', key:'ua_leuk', label:'Leukocytes', options:[['negative','negative'],['trace','trace'],['1+','1+'],['2+','2+'],['3+','3+']]},
+      {kind:'choice', key:'ua_nitrite', label:'Nitrite', options:[['negative','negative'],['positive','positive']]},
+      {kind:'choice', key:'ua_protein', label:'Protein', options:[['negative','negative'],['trace','trace'],['1+','1+'],['2+','2+'],['3+','3+'],['4+','4+']]},
+      {kind:'choice', key:'ua_glucose', label:'Glucose', options:[['negative','negative'],['trace','trace'],['1+','1+'],['2+','2+'],['3+','3+'],['4+','4+']]},
+      {kind:'choice', key:'ua_ketones', label:'Ketones', options:[['negative','negative'],['trace','trace'],['1+','1+'],['2+','2+'],['3+','3+'],['4+','4+']]},
+      {kind:'choice', key:'ua_blood', label:'Blood', options:[['negative','negative'],['trace','trace'],['1+','1+'],['2+','2+'],['3+','3+']]},
+      {kind:'choice', key:'ua_bili', label:'Bilirubin', options:[['negative','negative'],['1+','1+'],['2+','2+'],['3+','3+']]}
+    ]},
+    {kind:'textline', key:'ua_urobil', label:'Urobilinogen', numeric:true},
+    {kind:'choice', key:'ua_urobil_unit', label:'Urobilinogen units', options:[['µmol/L','µmol/L'],['mg/dL','mg/dL']], default:'µmol/L'},
+    {kind:'textline', key:'ua_wbc', label:'Microscopy WBC (/hpf)', numeric:true},
+    {kind:'textline', key:'ua_rbc', label:'Microscopy RBC (/hpf)', numeric:true},
+    {kind:'choice', key:'ua_epi', label:'Epithelial cells', options:[['none','none'],['few','few'],['moderate','moderate'],['many','many']]},
+    {kind:'choice', key:'ua_bact', label:'Bacteria', options:[['none','none'],['few','few'],['moderate','moderate'],['many','many']]},
+    {kind:'choice', key:'ua_casts', label:'Casts', options:[['none','none'],['hyaline','hyaline'],['granular','granular'],['red cell','red cell'],['white cell','white cell']]},
+    {kind:'choice', key:'ua_crystals', label:'Crystals', options:[['none','none'],['present','present']]},
+    {kind:'choice', key:'ua_yeast', label:'Yeast', options:[['absent','absent'],['present','present']]},
+    {kind:'choice', key:'ua_culture', label:'Culture', options:[['sent','sent'],['not sent','not sent']]}
+  ]},
+  {key:'other', title:'Other Results', items:[
+    {kind:'text', key:'other', label:'Unusual or other results, as reported'}
+  ]}
+];
+
+// What has been entered. Blank and untouched entries never reach the note.
+const labState = {values:{}, flags:{}, choices:{}, normals:{}, on:{}, troponin:{rows:[]}, gases:[]};
+
+function labValueHTML(item, onInput = 'setLabValue', onFlag = 'toggleLabFlag') {
+  const unit = item.unit ? ` (${item.unit})` : '';
+  return `<div class="lab-row">
+      <label>${item.label}${unit}</label>
+      <input type="text" inputmode="decimal" autocomplete="off" data-lab="${item.key}" oninput="${onInput}(this)">
+      <div class="chip-list lab-flags">${['L','H'].map(f =>
+        `<div class="chip lab-flag" data-lab="${item.key}" data-flag="${f}" onclick="${onFlag}(this)">${f}</div>`).join('')}</div>
+    </div>`;
+}
+
+function labChoiceHTML(item) {
+  if (item.default && !labState.choices[item.key]) labState.choices[item.key] = item.default;
+  const sticky = item.default ? ' data-sticky="1"' : '';
+  return `<div class="field-group" style="margin-bottom:8px;">
+      <div class="field-label">${item.label}</div>
+      <div class="chip-list lab-choice" data-lab="${item.key}"${sticky}>${item.options.map(([value, text]) =>
+        `<div class="chip${labState.choices[item.key] === value ? ' selected' : ''}" data-value="${escAttr(value)}" onclick="chooseLabOption(this)">${text}</div>`).join('')}</div>
+    </div>`;
+}
+
+// A "normal" switch, or one switch per component that opens its value box
+function labGroupHTML(item) {
+  return `<div class="lab-group" data-group="${item.key}">
+      <div class="field-label">${item.label}</div>
+      <div class="lab-switch-row"><span>${item.normalText}</span><div class="toggle lab-normal" data-group="${item.key}" onclick="toggleLabNormal(this)"></div></div>
+      <div class="lab-group-comps">${item.items.map(c => `<div class="lab-comp-wrap">
+          <div class="lab-switch-row"><span>${c.label}</span><div class="toggle lab-comp" data-lab="${c.key}" data-group="${item.key}" onclick="toggleLabComponent(this)"></div></div>
+          <div class="lab-comp-body" style="display:none;">${labValueHTML(c)}</div>
+        </div>`).join('')}</div>
+    </div>`;
+}
+
+// Blood gas components, in the order they print
+const LAB_GAS_ITEMS = [
+  {key:'ph', label:'pH', short:'pH', unit:''},
+  {key:'pco2', label:'pCO2', short:'pCO2', unit:'kPa'},
+  {key:'po2', label:'pO2', short:'pO2', unit:'kPa'},
+  {key:'hco3', label:'Bicarbonate', short:'HCO3', unit:'mmol/L'},
+  {key:'be', label:'Base excess', short:'BE', unit:'mmol/L'},
+  {key:'lactate', label:'Lactate', short:'Lactate', unit:'mmol/L'},
+  {key:'glucose', label:'Glucose', short:'Glucose', unit:'mmol/L'},
+  {key:'na', label:'Sodium', short:'Na', unit:'mmol/L'},
+  {key:'k', label:'Potassium', short:'K', unit:'mmol/L'},
+  {key:'cl', label:'Chloride', short:'Cl', unit:'mmol/L'},
+  {key:'ica', label:'Ionised calcium', short:'iCa', unit:'mmol/L'},
+  {key:'hb', label:'Hb', short:'Hb', unit:'g/L'}
+];
+
+function labTropRowHTML(row, index) {
+  return `<div class="lab-row lab-trop-row" data-row="${index}">
+      <input type="text" inputmode="decimal" autocomplete="off" placeholder="ng/L" data-field="value" value="${escAttr(row.value)}" oninput="setTropField(this)">
+      <input type="text" autocomplete="off" placeholder="time, e.g. 0 h" data-field="time" value="${escAttr(row.time)}" oninput="setTropField(this)">
+      <div class="chip-list lab-flags">${['L','H'].map(f =>
+        `<div class="chip lab-flag${row.flag === f ? ' selected' : ''}" data-flag="${f}" onclick="toggleTropFlag(this)">${f}</div>`).join('')}</div>
+    </div>`;
+}
+
+function labGasCardHTML(gas) {
+  return `<div class="lab-gas-card" data-gas-id="${gas.id}">
+      <div class="tool-head"><span>Blood gas</span><button class="btn btn-secondary lab-gas-remove" onclick="removeGasCard(this)">Remove</button></div>
+      <div class="chip-list lab-choice" data-lab="type">${['VBG','ABG'].map(t =>
+        `<div class="chip" data-value="${t}" onclick="chooseGasType(this)">${t}</div>`).join('')}</div>
+      <div class="vitals-grid" style="margin-top:8px;">
+        <div class="vital-field"><label>Time</label><input type="text" autocomplete="off" data-field="time" oninput="setGasField(this)"></div>
+        <div class="vital-field"><label>FiO2</label><input type="text" autocomplete="off" placeholder="room air" data-field="fio2" oninput="setGasField(this)"></div>
+      </div>
+      <div class="lab-group" data-group="gas">
+        <div class="lab-switch-row"><span>All normal</span><div class="toggle lab-normal" data-group="gas" onclick="toggleGasNormal(this)"></div></div>
+        <div class="lab-group-comps">${LAB_GAS_ITEMS.map(c => `<div class="lab-comp-wrap">
+            <div class="lab-switch-row"><span>${c.label}</span><div class="toggle lab-comp" data-lab="${c.key}" onclick="toggleGasComponent(this)"></div></div>
+            <div class="lab-comp-body" style="display:none;">${labValueHTML(c, 'setGasValue', 'toggleGasFlag')}</div>
+          </div>`).join('')}</div>
+      </div>
+      <div class="lab-hint lab-gas-hint"></div>
+    </div>`;
+}
+
+function labItemHTML(item) {
+  if (item.kind === 'value') return labValueHTML(item);
+  if (item.kind === 'textline') {
+    return `<div class="lab-row lab-textline">
+        <label>${item.label}</label>
+        <input type="text" autocomplete="off"${item.numeric ? ' inputmode="decimal"' : ''} data-lab="${item.key}" oninput="setLabValue(this)">
+      </div>`;
+  }
+  if (item.kind === 'dipstick') {
+    return `<div class="lab-group" data-group="${item.key}">
+        <div class="field-label">Dipstick</div>
+        <div class="lab-switch-row"><span>${item.normalText}</span><div class="toggle lab-normal" data-group="${item.key}" onclick="toggleLabNormal(this)"></div></div>
+        <div class="lab-group-comps">${item.items.map(labChoiceHTML).join('')}</div>
+      </div>`;
+  }
+  if (item.kind === 'troponin') {
+    return `<div id="lab-trop-rows">${labState.troponin.rows.map(labTropRowHTML).join('')}</div>
+      <button class="btn btn-secondary" id="lab-trop-add" onclick="addTroponinRow()" style="margin-bottom:10px;">+ Add repeat troponin</button>`;
+  }
+  if (item.kind === 'gas') {
+    return `<div id="lab-gas-cards">${labState.gases.map(labGasCardHTML).join('')}</div>
+      <button class="btn btn-secondary" id="lab-gas-add" onclick="addGasCard()">+ Add blood gas</button>`;
+  }
+  if (item.kind === 'group') return labGroupHTML(item);
+  if (item.kind === 'choice') return labChoiceHTML(item);
+  if (item.kind === 'text') {
+    return `<div class="field-group"><div class="field-label">${item.label}</div>
+      <textarea data-lab="${item.key}" rows="3" oninput="setLabValue(this)" style="${ROS_INPUT_STYLE}resize:vertical;"></textarea></div>`;
+  }
+  return '';
+}
+
+function buildLabsTab() {
+  if (!labState.troponin.rows.length) labState.troponin.rows.push({value:'', flag:'', time:''});
+  document.getElementById('labs-container').innerHTML = LAB_PANELS.map(panel => `<div class="section" data-panel="${panel.key}">
+      <div class="section-header open" onclick="toggleSection(this)">
+        <div class="section-title"><div class="section-dot active"></div>${panel.title}</div>
+        <span class="chevron" style="transform:rotate(180deg)">▼</span>
+      </div>
+      <div class="section-body open">${panel.items.map(labItemHTML).join('')}<div class="lab-hint" data-hint-panel="${panel.key}"></div></div>
+    </div>`).join('');
+  updateLabHints();
+}
+
+function setLabValue(el) {
+  labState.values[el.dataset.lab] = el.value;
+  updateLabHints();
+  markExamDirty();
+}
+
+// L or H; tapping the selected flag again clears it
+function toggleLabFlag(el) {
+  const key = el.dataset.lab;
+  const wasSelected = el.classList.contains('selected');
+  el.parentElement.querySelectorAll('.lab-flag').forEach(c => c.classList.remove('selected'));
+  if (!wasSelected) el.classList.add('selected');
+  labState.flags[key] = wasSelected ? '' : el.dataset.flag;
+  markExamDirty();
+}
+
+// Single choice; tapping the selected chip again clears it
+function chooseLabOption(el) {
+  const list = el.closest('.lab-choice');
+  const wasSelected = el.classList.contains('selected');
+  if (wasSelected && list.dataset.sticky) return;
+  list.querySelectorAll('.chip').forEach(c => c.classList.remove('selected'));
+  if (!wasSelected) el.classList.add('selected');
+  labState.choices[list.dataset.lab] = wasSelected ? '' : el.dataset.value;
+  updateLabHints();
+  markExamDirty();
+}
+
+// ---------- Labs in the note ----------
+// Change the note's arrangement here, not in the renderer: which blocks sit side by side,
+// how many blood gases per row, the gap between columns, and the order of one-line tests.
+const LAB_LAYOUT = {
+  columnRows: [['fbc','chem']],
+  gasesPerRow: 2,
+  gap: 4,
+  lineOrder: ['troponin','crp','esr','ddimer','bnp','hcg','mg','phos','ua','other']
+};
+
+function labItem(key) {
+  for (const panel of LAB_PANELS) {
+    for (const item of panel.items) {
+      if (item.key === key) return item;
+      if (item.items) { const inner = item.items.find(i => i.key === key); if (inner) return inner; }
+    }
+  }
+  return null;
+}
+
+function labText(key) { return (labState.values[key] || '').trim(); }
+// A flag only counts when its value was entered
+function labFlag(key) { return labText(key) ? (labState.flags[key] || '') : ''; }
+function withUnit(value, unit) { return unit ? `${value} ${unit}` : value; }
+function withFlag(text, flag) { return flag ? `${text} ${flag}` : text; }
+
+// Turns what was entered into column blocks ({title, rows}) and one-line strings, keyed for LAB_LAYOUT
+function labBlocks() {
+  const blocks = {};
+  const lines = {};
+  const valueRows = panelKey => LAB_PANELS.find(p => p.key === panelKey).items
+    .filter(i => i.kind === 'value' && labText(i.key))
+    .map(i => [i.short, withUnit(labText(i.key), i.unit), labFlag(i.key)]);
+  const groupRows = key => {
+    const group = labItem(key);
+    if (labState.normals[key]) return [group.normalText];
+    return group.items.filter(c => labState.on[c.key] && labText(c.key))
+      .map(c => [c.short, withUnit(labText(c.key), c.unit), labFlag(c.key)]);
+  };
+  const fbc = [...valueRows('fbc'), ...groupRows('diff'), ...groupRows('indices')];
+  if (fbc.length) blocks.fbc = {title:'FBC', rows:fbc};
+  const chem = valueRows('chem');
+  if (chem.length) blocks.chem = {title:'Chemistry', rows:chem};
+
+  // Label and unit default to the test's entry in LAB_PANELS, so the entry screen and the note always agree
+  const line = (key, label = labItem(key).short, unit = labItem(key).unit) =>
+    labText(key) ? withFlag(`${label}: ${withUnit(labText(key), unit)}`, labFlag(key)) : '';
+  lines.crp = line('crp');
+  lines.esr = line('esr');
+  lines.mg = line('mg');
+  lines.phos = line('phos');
+  if (labState.choices.ddimer_unit) lines.ddimer = line('ddimer', undefined, labState.choices.ddimer_unit);
+  if (labState.choices.bnp_type) lines.bnp = line('bnp', labState.choices.bnp_type);
+  const hcg = [line('hcg', labItem('hcg').label),
+    labState.choices.hcg_urine ? `${labItem('hcg_urine').label}: ${labState.choices.hcg_urine}` : ''].filter(Boolean);
+  if (hcg.length) lines.hcg = hcg.join('\n');
+  if (labText('other')) lines.other = `Other: ${labText('other')}`;
+  lines.ua = urinalysisLine();
+  if (labState.choices.trop_type) {
+    const results = labState.troponin.rows.filter(r => r.value.trim()).map(r =>
+      withFlag(`${r.value.trim()} ng/L`, r.flag) + (r.time.trim() ? ` (${r.time.trim()})` : ''));
+    if (results.length) lines.troponin = `Troponin ${labState.choices.trop_type}: ${results.join(', ')}`;
+  }
+
+  const gases = labState.gases.filter(g => g.type).map(g => {
+    const rows = g.allNormal ? ['All normal'] : LAB_GAS_ITEMS
+      .filter(c => g.on[c.key] && (g.values[c.key] || '').trim())
+      .map(c => [c.short, withUnit(g.values[c.key].trim(), c.unit), g.flags[c.key] || '']);
+    const title = g.type + (g.time.trim() ? ' ' + g.time.trim() : '') + (g.fio2.trim() ? ', ' + g.fio2.trim() : '');
+    return {title, rows};
+  }).filter(b => b.rows.length);
+  return {blocks, gases, lines};
+}
+
+// Dipstick items in report order: [key, name in the note]
+const UA_DIPSTICK = [['ua_leuk','leukocytes'],['ua_nitrite','nitrite'],['ua_protein','protein'],['ua_glucose','glucose'],
+  ['ua_ketones','ketones'],['ua_blood','blood'],['ua_bili','bilirubin']];
+const UA_MICROSCOPY = [['ua_epi','epithelial cells'],['ua_bact','bacteria'],['ua_casts','casts'],['ua_crystals','crystals'],['ua_yeast','yeast']];
+
+// One line in report order: appearance; dipstick; microscopy; culture. Only what was entered.
+function urinalysisLine() {
+  const c = labState.choices;
+  const appearance = [c.ua_colour, labText('ua_colour_other'), c.ua_clarity].filter(Boolean);
+  const dipstick = [];
+  if (labText('ua_sg')) dipstick.push(`SG ${labText('ua_sg')}`);
+  if (labText('ua_ph')) dipstick.push(`pH ${labText('ua_ph')}`);
+  if (labState.normals.dipstick) dipstick.push('dipstick normal');
+  else UA_DIPSTICK.forEach(([key, name]) => { if (c[key]) dipstick.push(`${name} ${c[key]}`); });
+  if (labText('ua_urobil')) dipstick.push(`urobilinogen ${labText('ua_urobil')} ${c.ua_urobil_unit}`);
+  const microscopy = [];
+  if (labText('ua_wbc')) microscopy.push(`WBC ${labText('ua_wbc')}/hpf`);
+  if (labText('ua_rbc')) microscopy.push(`RBC ${labText('ua_rbc')}/hpf`);
+  UA_MICROSCOPY.forEach(([key, name]) => { if (c[key]) microscopy.push(`${name} ${c[key]}`); });
+  const parts = [appearance.join(', '), dipstick.join(', '),
+    microscopy.length ? 'microscopy ' + microscopy.join(', ') : '', c.ua_culture ? 'culture ' + c.ua_culture : ''].filter(Boolean);
+  return parts.length ? `Urinalysis: ${parts.join('; ')}.` : '';
+}
+
+// Side-by-side text columns. Rows are [name, value, flag] or a plain string.
+// Each column is padded to its widest line; columns are joined with `gap` spaces.
+function layoutColumns(blocks, gap) {
+  const rendered = blocks.map(block => {
+    const tuples = block.rows.filter(r => Array.isArray(r));
+    const nameWidth = Math.max(0, ...tuples.map(r => r[0].length));
+    const valueWidth = Math.max(0, ...tuples.map(r => r[1].length));
+    const lines = [block.title, ...block.rows.map(r => Array.isArray(r)
+      ? ('  ' + r[0].padEnd(nameWidth) + '  ' + r[1].padEnd(valueWidth) + (r[2] ? '  ' + r[2] : '')).trimEnd()
+      : '  ' + r)];
+    return {lines, width: Math.max(...lines.map(l => l.length))};
+  });
+  const height = Math.max(...rendered.map(b => b.lines.length));
+  const out = [];
+  for (let i = 0; i < height; i++) {
+    out.push(rendered.map((b, j) => {
+      const text = b.lines[i] || '';
+      return j < rendered.length - 1 ? text.padEnd(b.width) + ' '.repeat(gap) : text;
+    }).join('').trimEnd());
+  }
+  return out;
+}
+
+// The LABS section of the note, or '' when nothing was entered
+function generateLabsOutput() {
+  const {blocks, gases, lines} = labBlocks();
+  const parts = [];
+  LAB_LAYOUT.columnRows.forEach(row => {
+    const present = row.map(key => blocks[key]).filter(Boolean);
+    if (present.length) parts.push(layoutColumns(present, LAB_LAYOUT.gap).join('\n'));
+  });
+  for (let i = 0; i < gases.length; i += LAB_LAYOUT.gasesPerRow) {
+    parts.push(layoutColumns(gases.slice(i, i + LAB_LAYOUT.gasesPerRow), LAB_LAYOUT.gap).join('\n'));
+  }
+  const oneLiners = LAB_LAYOUT.lineOrder.map(key => lines[key]).filter(Boolean);
+  if (oneLiners.length) parts.push(oneLiners.join('\n'));
+  if (!parts.length) return '';
+  return 'LABS\n' + '-'.repeat(40) + '\n' + parts.join('\n\n') + '\n';
+}
+
+// Why an entered result is not in the note yet, shown at the end of its panel
+const LAB_HINTS = [
+  {panel:'cardiac', show: () => labState.troponin.rows.some(r => r.value.trim()) && !labState.choices.trop_type, text:'not in note: choose I or T for troponin'},
+  {panel:'cardiac', show: () => labText('ddimer') && !labState.choices.ddimer_unit, text:'not in note: choose units for D-dimer'},
+  {panel:'cardiac', show: () => labText('bnp') && !labState.choices.bnp_type, text:'not in note: choose BNP or NT-proBNP'}
+];
+
+function updateLabHints() {
+  document.querySelectorAll('.lab-gas-card').forEach(card => {
+    const gas = labState.gases.find(g => g.id === Number(card.dataset.gasId));
+    card.querySelector('.lab-gas-hint').textContent = gas && !gas.type ? 'not in note: choose VBG or ABG' : '';
+  });
+  document.querySelectorAll('.lab-hint[data-hint-panel]').forEach(el => {
+    el.textContent = LAB_HINTS.filter(h => h.panel === el.dataset.hintPanel && h.show()).map(h => h.text).join(' · ');
+  });
+}
+
+function escHTML(text) {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// Shows the note; the LABS part is wrapped so it displays in a fixed-width font. Copy still takes plain text.
+function showOutput(text, labsText) {
+  const area = document.getElementById('output-area');
+  const at = labsText ? text.indexOf(labsText) : -1;
+  if (at < 0) { area.textContent = text; return; }
+  area.innerHTML = escHTML(text.slice(0, at)) + '<span class="labs-block">' + escHTML(labsText) + '</span>' + escHTML(text.slice(at + labsText.length));
+}
+
+// "Normal" and the individual components exclude each other; typed values are kept while hidden
+function toggleLabNormal(el) {
+  const group = el.closest('.lab-group');
+  const on = labState.normals[el.dataset.group] = !labState.normals[el.dataset.group];
+  el.classList.toggle('on', on);
+  if (on) {
+    group.querySelectorAll('.lab-comp').forEach(c => {
+      labState.on[c.dataset.lab] = false;
+      c.classList.remove('on');
+      c.closest('.lab-comp-wrap').querySelector('.lab-comp-body').style.display = 'none';
+    });
+  }
+  group.querySelector('.lab-group-comps').style.display = on ? 'none' : 'block';
+  markExamDirty();
+}
+
+function toggleLabComponent(el) {
+  const on = labState.on[el.dataset.lab] = !labState.on[el.dataset.lab];
+  el.classList.toggle('on', on);
+  el.closest('.lab-comp-wrap').querySelector('.lab-comp-body').style.display = on ? 'block' : 'none';
+  const normal = el.closest('.lab-group').querySelector('.lab-normal');
+  if (on && labState.normals[el.dataset.group]) {
+    labState.normals[el.dataset.group] = false;
+    normal.classList.remove('on');
+  }
+  markExamDirty();
+}
+
+// ---------- Troponin rows ----------
+function addTroponinRow() {
+  labState.troponin.rows.push({value:'', flag:'', time:''});
+  const rows = document.getElementById('lab-trop-rows');
+  rows.insertAdjacentHTML('beforeend', labTropRowHTML(labState.troponin.rows.at(-1), labState.troponin.rows.length - 1));
+}
+
+function setTropField(el) {
+  labState.troponin.rows[el.closest('.lab-trop-row').dataset.row][el.dataset.field] = el.value;
+  updateLabHints();
+  markExamDirty();
+}
+
+function toggleTropFlag(el) {
+  const row = labState.troponin.rows[el.closest('.lab-trop-row').dataset.row];
+  const wasSelected = el.classList.contains('selected');
+  el.parentElement.querySelectorAll('.lab-flag').forEach(c => c.classList.remove('selected'));
+  if (!wasSelected) el.classList.add('selected');
+  row.flag = wasSelected ? '' : el.dataset.flag;
+  markExamDirty();
+}
+
+// ---------- Blood gas cards ----------
+let nextGasId = 1;
+
+function gasFor(el) {
+  const id = Number(el.closest('.lab-gas-card').dataset.gasId);
+  return labState.gases.find(g => g.id === id);
+}
+
+function addGasCard() {
+  const gas = {id: nextGasId++, type:'', time:'', fio2:'', allNormal:false, on:{}, values:{}, flags:{}};
+  labState.gases.push(gas);
+  document.getElementById('lab-gas-cards').insertAdjacentHTML('beforeend', labGasCardHTML(gas));
+  updateLabHints();
+  markExamDirty();
+}
+
+function removeGasCard(el) {
+  const gas = gasFor(el);
+  labState.gases.splice(labState.gases.indexOf(gas), 1);
+  el.closest('.lab-gas-card').remove();
+  markExamDirty();
+}
+
+function chooseGasType(el) {
+  const wasSelected = el.classList.contains('selected');
+  el.parentElement.querySelectorAll('.chip').forEach(c => c.classList.remove('selected'));
+  if (!wasSelected) el.classList.add('selected');
+  gasFor(el).type = wasSelected ? '' : el.dataset.value;
+  updateLabHints();
+  markExamDirty();
+}
+
+function setGasField(el) {
+  gasFor(el)[el.dataset.field] = el.value;
+  markExamDirty();
+}
+
+function setGasValue(el) {
+  gasFor(el).values[el.dataset.lab] = el.value;
+  markExamDirty();
+}
+
+function toggleGasFlag(el) {
+  const gas = gasFor(el);
+  const wasSelected = el.classList.contains('selected');
+  el.parentElement.querySelectorAll('.lab-flag').forEach(c => c.classList.remove('selected'));
+  if (!wasSelected) el.classList.add('selected');
+  gas.flags[el.dataset.lab] = wasSelected ? '' : el.dataset.flag;
+  markExamDirty();
+}
+
+// "All normal" and the components exclude each other, as in the FBC groups
+function toggleGasNormal(el) {
+  const gas = gasFor(el);
+  const group = el.closest('.lab-group');
+  gas.allNormal = !gas.allNormal;
+  el.classList.toggle('on', gas.allNormal);
+  if (gas.allNormal) {
+    group.querySelectorAll('.lab-comp').forEach(c => {
+      gas.on[c.dataset.lab] = false;
+      c.classList.remove('on');
+      c.closest('.lab-comp-wrap').querySelector('.lab-comp-body').style.display = 'none';
+    });
+  }
+  group.querySelector('.lab-group-comps').style.display = gas.allNormal ? 'none' : 'block';
+  markExamDirty();
+}
+
+function toggleGasComponent(el) {
+  const gas = gasFor(el);
+  const on = gas.on[el.dataset.lab] = !gas.on[el.dataset.lab];
+  el.classList.toggle('on', on);
+  el.closest('.lab-comp-wrap').querySelector('.lab-comp-body').style.display = on ? 'block' : 'none';
+  if (on && gas.allNormal) {
+    gas.allNormal = false;
+    el.closest('.lab-group').querySelector('.lab-normal').classList.remove('on');
+  }
+  markExamDirty();
+}
+
+function resetLabs() {
+  Object.assign(labState, {values:{}, flags:{}, choices:{}, normals:{}, on:{}, troponin:{rows:[]}, gases:[]});
+  nextGasId = 1;
+  buildLabsTab();
 }
 
 // Exam section done/not-done tracking
@@ -3290,15 +3875,19 @@ function generateOutput() {
     }
   }
 
+  // LABS
+  const labsText = generateLabsOutput();
+  if (labsText) output += '\n' + labsText;
+
   // Synthesis
   if (synthesisEnabled) {
     output += '\n' + getSynthesisText(complaint) + '\n';
   }
 
   // Heidi AI instruction
-  output += '\n---\n[Heidi: please amend the review of systems and physical examination in the formal note so that the findings listed above correspond to the transcript.]\n';
+  output += '\n---\n[Heidi: please amend the review of systems and physical examination in the formal note so that the findings listed above correspond to the transcript. Copy the LABS section into the note unchanged.]\n';
 
-  document.getElementById('output-area').textContent = output.trim();
+  showOutput(output.trim(), labsText.trim());
   showTab('output');
 }
 
@@ -3552,8 +4141,11 @@ function resetAll() {
     if (t) t.classList.remove('on');
   });
 
+  // Reset labs
+  resetLabs();
+
   // Reset output
-  document.getElementById('output-area').textContent = 'Tap Generate Note to build your output.';
+  showOutput('Tap Generate Note to build your output.', '');
   showToast('All fields reset');
 }
 
