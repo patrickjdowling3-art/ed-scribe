@@ -4032,9 +4032,6 @@ function formatSectionLabel(key) {
 
 function getSynthesisText(complaint) {
   const used = key => toolState[key] && toolState[key].on;
-  const dvtLine = used('wells_dvt') ? 'Wells score documented above; no' : 'No';
-  const peCited = (used('wells_pe') ? 'Wells PE score documented above; ' : '') + (used('perc') ? 'PERC score documented above; ' : '');
-  const peLine = peCited ? peCited + 'no' : 'No';
   // "HEART score and EDACS documented above; no diaphoresis ..." for the tools switched on, else the text unchanged
   const CITE_NAMES = {heart:'HEART score', heart_pathway:'HEART Pathway', edacs:'EDACS', vancouver:'Vancouver Chest Pain Rule',
     addrs:'ADD-RS', wells_pe:'Wells PE score', perc:'PERC score', wells_dvt:'Wells DVT score'};
@@ -4126,8 +4123,8 @@ Cervical spine fracture: No midline bony tenderness, no stepoff deformity, clini
 Vertebral artery dissection: No focal neurological deficit, no ataxia, no posterior circulation signs.
 Epidural abscess: No fever, no focal neurological deficit, no bowel or bladder dysfunction.
 Abnormalities noted above addressed in MDM.`,
-    dvt: `DVT: ${dvtLine} unilateral calf swelling, no palpable cord, no significant limb asymmetry.
-PE: ${peLine} tachypnoea, no hypoxia, no unilateral leg swelling.
+    dvt: `DVT: ${cite(['wells_dvt'], 'No unilateral calf swelling, no palpable cord, no significant limb asymmetry.')}
+PE: ${cite(['wells_pe','perc'], 'No tachypnoea, no hypoxia, no unilateral leg swelling.')}
 Arterial insufficiency: Pulses present bilaterally, capillary refill normal, no limb pallor or coolness.
 Compartment syndrome: No severe pain out of proportion, no tense compartments, no motor or sensory deficit.
 Necrotising fasciitis: No crepitus, no systemic toxicity, no rapidly progressing erythema with bullae.
