@@ -660,6 +660,7 @@
   }
   .tool-sex { margin-top: 10px; }
   .exam-joints { margin: 4px 0 8px 22px; }
+  .dob-row { display: grid; grid-template-columns: 1fr 1.3fr 1.2fr; gap: 8px; }
   .lab-row {
     display: grid;
     grid-template-columns: minmax(90px, 1fr) 110px auto;
@@ -803,6 +804,33 @@
 
   <div class="info-box">
     Choose the chief complaint first: it loads the pertinent review of systems and the focused exam. ROS: pertinent questions start as NEG; tap for POS, again to omit. Exam: tap once to mark ABNORMAL (orange), twice to OMIT (strikethrough), again to restore NORMAL.
+  </div>
+
+  <!-- Patient details: name, DOB, MRN -->
+  <div class="section">
+    <div class="section-header open" onclick="toggleSection(this)">
+      <div class="section-title"><div class="section-dot active"></div>Patient Details</div>
+      <span class="chevron" style="transform:rotate(180deg)">▼</span>
+    </div>
+    <div class="section-body open">
+      <div class="field-group">
+        <div class="field-label">Name</div>
+        <input type="text" id="pt-name" autocomplete="off" oninput="markExamDirty()">
+      </div>
+      <div class="field-group">
+        <div class="field-label">Date of birth</div>
+        <div class="dob-row">
+          <select id="pt-dob-day" onchange="updateDob()"></select>
+          <select id="pt-dob-month" onchange="updateDob()"></select>
+          <select id="pt-dob-year" onchange="updateDob()"></select>
+        </div>
+        <div class="lab-hint" id="pt-dob-hint"></div>
+      </div>
+      <div class="field-group">
+        <div class="field-label">MRN</div>
+        <input type="text" id="pt-mrn" autocomplete="off" oninput="markExamDirty()">
+      </div>
+    </div>
   </div>
 
   <!-- Complaint Module selector -->
@@ -1598,6 +1626,7 @@ window.addEventListener('DOMContentLoaded', () => {
   initROS();
   initExamSectionToggles();
   buildLabsTab();
+  initDobSelects();
 });
 
 // ============================================================
@@ -1845,6 +1874,66 @@ const AGE_DESCRIPTORS = [
   [81, 'elderly adult'], [66, 'older adult'], [41, 'middle-aged adult'], [26, 'adult'],
   [16, 'young adult'], [13, 'adolescent'], [4, 'child'], [1, 'toddler'], [0, 'infant']
 ];
+// ---------- Patient details ----------
+const DOB_MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+function initDobSelects() {
+  const options = (placeholder, items) => `<option value="">${placeholder}</option>` +
+    items.map(([value, text]) => `<option value="${value}">${text}</option>`).join('');
+  const thisYear = new Date().getFullYear();
+  document.getElementById('pt-dob-day').innerHTML = options('Day', Array.from({length: 31}, (_, i) => [i + 1, i + 1]));
+  document.getElementById('pt-dob-month').innerHTML = options('Month', DOB_MONTHS.map((m, i) => [i + 1, m]));
+  document.getElementById('pt-dob-year').innerHTML = options('Year', Array.from({length: thisYear - 1899}, (_, i) => [thisYear - i, thisYear - i]));
+}
+
+// Whole years between a date of birth (month 1-12) and today
+function ageFrom(year, month, day, today = new Date()) {
+  let age = today.getFullYear() - year;
+  if (today.getMonth() + 1 < month || (today.getMonth() + 1 === month && today.getDate() < day)) age--;
+  return age;
+}
+
+// {status: 'empty' | 'partial' | 'invalid' | 'future' | 'ok', day, month, year}
+function readDob() {
+  const [day, month, year] = ['day', 'month', 'year'].map(p => Number(document.getElementById('pt-dob-' + p).value) || 0);
+  if (!day && !month && !year) return {status: 'empty'};
+  if (!day || !month || !year) return {status: 'partial'};
+  const date = new Date(year, month - 1, day);
+  if (date.getDate() !== day || date.getMonth() !== month - 1) return {status: 'invalid'};
+  if (date > new Date()) return {status: 'future'};
+  return {status: 'ok', day, month, year};
+}
+
+// A complete, real, past DOB fills the Age box (and so the age descriptor)
+function updateDob() {
+  const dob = readDob();
+  const hints = {partial: 'not in note: choose day, month and year', invalid: 'not in note: not a real date', future: 'not in note: date is in the future'};
+  document.getElementById('pt-dob-hint').textContent = hints[dob.status] || '';
+  if (dob.status === 'ok') {
+    document.getElementById('pt-age-num').value = ageFrom(dob.year, dob.month, dob.day);
+    updateAgeDescriptor();
+  }
+  markExamDirty();
+}
+
+// Name, DOB and MRN lines for the top of the note; '' when all are blank
+function patientDetailsText() {
+  const name = document.getElementById('pt-name').value.trim();
+  const mrn = document.getElementById('pt-mrn').value.trim();
+  const dob = readDob();
+  const pad = n => String(n).padStart(2, '0');
+  const lines = [];
+  if (name) lines.push('Name: ' + name);
+  if (dob.status === 'ok') lines.push(`DOB: ${pad(dob.day)}/${pad(dob.month)}/${dob.year}`);
+  if (mrn) lines.push('MRN: ' + mrn);
+  return lines.length ? lines.join('\n') + '\n' : '';
+}
+
+function resetPatientDetails() {
+  ['pt-name', 'pt-mrn', 'pt-dob-day', 'pt-dob-month', 'pt-dob-year'].forEach(id => { document.getElementById(id).value = ''; });
+  document.getElementById('pt-dob-hint').textContent = '';
+}
+
 function updateAgeDescriptor() {
   const raw = document.getElementById('pt-age-num').value.trim();
   const age = Number(raw);
@@ -3529,10 +3618,12 @@ function generateDecisionToolOutput() {
 // ============================================================
 
 function generateOutput() {
-  let output = '';
+  let output = patientDetailsText();
 
-  // ----- ROS -----
-  output += generateROSOutput();
+  // ----- ROS ----- (a blank line separates it from the patient details; the exam heading adds its own)
+  const rosText = generateROSOutput();
+  if (output && rosText) output += '\n';
+  output += rosText;
 
 
   // ----- PHYSICAL EXAM -----
@@ -4099,6 +4190,9 @@ function resetAll() {
   // Reset ROS
   resetROS();
 
+
+  // Reset patient details
+  resetPatientDetails();
 
   // Reset exam
   document.getElementById('pt-age-num').value = '';
