@@ -3920,9 +3920,6 @@ function generateOutput() {
   // Substance use / intoxication / withdrawal
   if (complaint === 'substance') output += generateSubstanceOutput(examFindings);
 
-  // Clinical decision tools (only those switched on)
-  output += generateDecisionToolOutput();
-
   // PSYCHIATRIC
   if (examSectionEnabled['psychiatric']) {
     output += 'Psychiatric: Patient is calm, cooperative, and appropriately interactive. Affect congruent with situation. No signs of psychomotor agitation.\n';
@@ -3971,10 +3968,13 @@ function generateOutput() {
   const labsText = generateLabsOutput();
   if (labsText) output += '\n' + labsText;
 
-  // Synthesis
-  if (synthesisEnabled) {
-    output += '\n' + getSynthesisText(complaint) + '\n';
-  }
+  // RISK STRATIFICATION (only the tools switched on)
+  const toolText = generateDecisionToolOutput();
+  if (toolText) output += '\nRISK STRATIFICATION\n' + '-'.repeat(40) + '\n' + toolText;
+
+  // RED FLAG SYNTHESIS (when switched on and the complaint has red flag text)
+  const synthesis = synthesisEnabled ? getSynthesisText(complaint).trim() : '';
+  if (synthesis) output += '\nRED FLAG SYNTHESIS\n' + '-'.repeat(40) + '\nAbsent unless otherwise documented above:\n' + synthesis + '\n';
 
   // Heidi AI instruction
   output += '\n---\n[Heidi: please amend the review of systems and physical examination in the formal note so that the findings listed above correspond to the transcript. Copy the LABS section into the note unchanged.]\n';
@@ -4035,127 +4035,117 @@ function getSynthesisText(complaint) {
   const dvtLine = used('wells_dvt') ? 'Wells score documented above; no' : 'No';
   const peCited = (used('wells_pe') ? 'Wells PE score documented above; ' : '') + (used('perc') ? 'PERC score documented above; ' : '');
   const peLine = peCited ? peCited + 'no' : 'No';
+  // "HEART score and EDACS documented above; no diaphoresis ..." for the tools switched on, else the text unchanged
+  const CITE_NAMES = {heart:'HEART score', heart_pathway:'HEART Pathway', edacs:'EDACS', vancouver:'Vancouver Chest Pain Rule',
+    addrs:'ADD-RS', wells_pe:'Wells PE score', perc:'PERC score', wells_dvt:'Wells DVT score'};
+  const cite = (keys, text) => {
+    const names = keys.filter(used).map(key => CITE_NAMES[key]);
+    return names.length ? `${joinAnd(names)} documented above; ${text[0].toLowerCase()}${text.slice(1)}` : text;
+  };
+  const PE_TOOLS = ['wells_pe','perc','wells_dvt'];
   const synthMap = {
-    chest_pain: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-ACS: No diaphoresis at rest, no new S3, no new murmur, no signs of heart failure.
-Aortic dissection: No inter-arm BP difference documented, no pulse deficit, no new diastolic murmur, no focal neurological deficit.
-PE: No unilateral leg swelling or tenderness, no tachypnoea at rest, lungs clear bilaterally.
+    chest_pain: `ACS: ${cite(['heart','heart_pathway','edacs','vancouver'], 'No diaphoresis at rest, no new S3, no new murmur, no signs of heart failure.')}
+Aortic dissection: ${cite(['addrs'], 'No inter-arm BP difference documented, no pulse deficit, no new diastolic murmur, no focal neurological deficit.')}
+PE: ${cite(PE_TOOLS, 'No unilateral leg swelling or tenderness, no tachypnoea at rest, lungs clear bilaterally.')}
 Pneumothorax: Trachea midline, symmetric expansion, no focal hyperresonance, no absent breath sounds.
 Pericarditis: No pericardial rub, no positional chest pain observed on exam.
 Abnormalities noted above addressed in MDM.`,
-    sob: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-Tension pneumothorax: Trachea midline, symmetric expansion, no absent unilateral breath sounds.
+    sob: `Tension pneumothorax: Trachea midline, symmetric expansion, no absent unilateral breath sounds.
 Pulmonary oedema: No S3, no bilateral crackles, no elevated JVP.
-PE: No unilateral DVT signs, no pleuritic pattern.
+PE: ${cite(PE_TOOLS, 'No unilateral DVT signs, no pleuritic pattern.')}
 Anaphylaxis: No urticaria, angioedema, or bronchospasm on exam.
 Abnormalities noted above addressed in MDM.`,
-    abdo_pain: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-Peritonitis: No involuntary guarding, no rebound, no board-like rigidity.
+    abdo_pain: `Peritonitis: No involuntary guarding, no rebound, no board-like rigidity.
 AAA: No pulsatile abdominal mass, no epigastric bruit, no haemodynamic instability signs.
 Bowel obstruction: No distension, no tinkling bowel sounds.
 Appendicitis: No McBurney tenderness, no Rovsing or psoas signs.
 Cholecystitis: Murphy sign negative, no RUQ peritonism.
 Abnormalities noted above addressed in MDM.`,
-    back_pain: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-Cauda equina: Saddle sensation intact, no reduced anal tone, no urinary retention or incontinence.
+    back_pain: `Cauda equina: Saddle sensation intact, no reduced anal tone, no urinary retention or incontinence.
 Fracture / instability: No focal bony tenderness, no stepoff or deformity.
 Infection / malignancy: No fever or systemic toxicity, no focal bony percussion tenderness.
 Cord compression: No upper motor neuron signs, no clonus, Hoffmann absent, plantar responses downgoing.
 AAA / visceral: No pulsatile abdominal mass, no bruit, no CVA tenderness.
 Abnormalities noted above addressed in MDM.`,
-    syncope: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-Cardiac aetiology: No murmur, no signs of heart failure, no arrhythmia on monitor, no haemodynamic instability.
+    syncope: `Cardiac aetiology: No murmur, no signs of heart failure, no arrhythmia on monitor, no haemodynamic instability.
 Structural heart disease: No new murmur, no S3 or S4 gallop, JVP normal.
 Aortic dissection: No inter-arm BP difference, no pulse deficit, no focal neurological deficit.
 Neurological cause: No focal deficit, no signs of raised ICP, no seizure activity observed.
 Orthostatic: Documented in orthostatic assessment section above.
 Abnormalities noted above addressed in MDM.`,
-    headache: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-Meningitis / SAH: No meningismus, Kernig and Brudzinski signs negative, no petechial rash.
+    headache: `Meningitis / SAH: No meningismus, Kernig and Brudzinski signs negative, no petechial rash.
 Raised ICP: No papilloedema, venous pulsations present, no focal neurological deficit.
 Temporal arteritis: Temporal arteries soft, non-tender, pulsatile bilaterally.
 Hypertensive emergency: Blood pressure documented in vitals; no hypertensive end-organ signs on exam.
 Intracranial mass: No focal deficit, no ataxia, no signs of herniation.
 Abnormalities noted above addressed in MDM.`,
-    ams: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-CNS infection: No meningismus, no fever on exam, no petechial rash.
+    ams: `CNS infection: No meningismus, no fever on exam, no petechial rash.
 Structural lesion / stroke: No focal neurological deficit, no signs of herniation.
 Toxic / metabolic: No signs of specific toxidrome; GCS and orientation documented above.
 Hypoglycaemia: Point-of-care glucose documented in vitals.
 Status epilepticus: No witnessed seizure activity, no post-ictal signs.
 Abnormalities noted above addressed in MDM.`,
-    trauma: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-Haemodynamic instability: Vital signs documented; no signs of haemorrhagic shock on exam.
+    trauma: `Haemodynamic instability: Vital signs documented; no signs of haemorrhagic shock on exam.
 Tension pneumothorax: Trachea midline, no absent unilateral breath sounds, no tracheal deviation.
 Traumatic brain injury: GCS and orientation documented; no focal deficit, no Cushing triad.
 Cervical spine injury: C-spine assessment documented; clinical clearance criteria applied per protocol.
 Intra-abdominal injury: No peritoneal signs, no flank ecchymosis (Grey Turner), no pelvic instability.
 Abnormalities noted above addressed in MDM.`,
-    stroke: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-Haemorrhagic transformation: BP documented in vitals; no Cushing triad signs on exam.
+    stroke: `Haemorrhagic transformation: BP documented in vitals; no Cushing triad signs on exam.
 Herniation: No Cushing triad, no blown pupil, no decorticate or decerebrate posturing.
 Hypoglycaemia: Point-of-care glucose documented.
 Endovascular candidacy: NIHSS components documented above; last known well and symptom onset in MDM.
 Posterior circulation: No nystagmus, no ataxia, no cranial nerve findings unless documented above.
 Abnormalities noted above addressed in MDM.`,
-    uro: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-AAA / vascular: No pulsatile abdominal mass, no epigastric bruit.
+    uro: `AAA / vascular: No pulsatile abdominal mass, no epigastric bruit.
 Testicular torsion: Cremasteric reflex present bilaterally, no high-riding testis, no scrotal erythema unless documented.
 Pyelonephritis with sepsis: Vital signs documented; no haemodynamic instability signs on exam.
 Urinary retention: Bladder not palpable unless documented.
 Ectopic pregnancy: If applicable, pelvic exam findings documented; BHCG in MDM.
 Abnormalities noted above addressed in MDM.`,
-    palp: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-Haemodynamic compromise: Vital signs documented; no pre-syncope, no hypotension signs on exam.
+    palp: `Haemodynamic compromise: Vital signs documented; no pre-syncope, no hypotension signs on exam.
 Structural heart disease: No murmur, no signs of heart failure, JVP normal.
 Thyroid storm: No thyroid bruit, no goitre, no exophthalmos unless documented.
 WPW / accessory pathway: ECG findings documented in MDM.
 Abnormalities noted above addressed in MDM.`,
-    anaphylaxis: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-Airway compromise: No stridor, no hoarseness, no angioedema of tongue or supraglottis unless documented.
+    anaphylaxis: `Airway compromise: No stridor, no hoarseness, no angioedema of tongue or supraglottis unless documented.
 Haemodynamic instability: Vital signs documented; no persistent hypotension on exam.
 Bronchospasm: No audible wheeze at rest unless documented; oxygen saturation documented.
 Progression of reaction: Skin, airway, and cardiovascular systems reassessed and documented above.
 Biphasic anaphylaxis risk: Observation plan and discharge criteria addressed in MDM.
 Abnormalities noted above addressed in MDM.`,
-    eye: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-Acute angle closure glaucoma: IOP documented; no mid-dilated unreactive pupil, no corneal haze.
+    eye: `Acute angle closure glaucoma: IOP documented; no mid-dilated unreactive pupil, no corneal haze.
 Globe rupture: No visible perforation, no teardrop pupil, no hyphaema unless documented.
 Orbital compartment syndrome: No proptosis, no ophthalmoplegia, IOP normal.
 Retinal detachment: Red reflex present bilaterally, no curtain-like visual field defect.
 Temporal arteritis: No scalp tenderness, ESR/CRP addressed in MDM if indicated.
 Abnormalities noted above addressed in MDM.`,
-    neck_pain: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-Meningitis: No fever, no meningismus, Kernig and Brudzinski signs negative.
+    neck_pain: `Meningitis: No fever, no meningismus, Kernig and Brudzinski signs negative.
 Cervical myelopathy: No upper motor neuron signs, no clonus, Hoffmann absent, Lhermitte sign negative.
 Cervical spine fracture: No midline bony tenderness, no stepoff deformity, clinical clearance criteria met per protocol.
 Vertebral artery dissection: No focal neurological deficit, no ataxia, no posterior circulation signs.
 Epidural abscess: No fever, no focal neurological deficit, no bowel or bladder dysfunction.
 Abnormalities noted above addressed in MDM.`,
-    dvt: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-DVT: ${dvtLine} unilateral calf swelling, no palpable cord, no significant limb asymmetry.
+    dvt: `DVT: ${dvtLine} unilateral calf swelling, no palpable cord, no significant limb asymmetry.
 PE: ${peLine} tachypnoea, no hypoxia, no unilateral leg swelling.
 Arterial insufficiency: Pulses present bilaterally, capillary refill normal, no limb pallor or coolness.
 Compartment syndrome: No severe pain out of proportion, no tense compartments, no motor or sensory deficit.
 Necrotising fasciitis: No crepitus, no systemic toxicity, no rapidly progressing erythema with bullae.
 Abnormalities noted above addressed in MDM.`,
-    gi_bleed: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-Haemorrhagic shock: No tachycardia, hypotension, pallor, diaphoresis, cool peripheries or delayed capillary refill.
+    gi_bleed: `Haemorrhagic shock: No tachycardia, hypotension, pallor, diaphoresis, cool peripheries or delayed capillary refill.
 Variceal bleeding / chronic liver disease: No jaundice, ascites, caput medusae, spider naevi or asterixis.
 Brisk upper GI bleed presenting as haematochezia: No haemodynamic instability accompanying rectal bleeding.
 Perforation: No peritonism, guarding or rebound tenderness.
 Aorto-enteric fistula: No scar or history of aortic surgery.
 Coagulopathy: No bruising, petechiae or bleeding from other sites.
 Abnormalities noted above addressed in MDM.`,
-    rash: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-Meningococcal sepsis: No non-blanching purpura, no haemodynamic instability, no meningismus.
+    rash: `Meningococcal sepsis: No non-blanching purpura, no haemodynamic instability, no meningismus.
 Stevens-Johnson syndrome / TEN: No mucosal involvement, no skin detachment, no targetoid lesions.
 Necrotising fasciitis: No crepitus, no rapidly spreading erythema, no bullae or skin necrosis.
 Kawasaki disease: No conjunctival injection, no strawberry tongue, no cervical lymphadenopathy (paediatric context).
 Anaphylaxis: No angioedema, no bronchospasm, no urticaria with systemic features.
 Abnormalities noted above addressed in MDM.`,
-    urti: `EXAM SYNTHESIS - RED FLAG CUES (absent unless otherwise documented above):
-Bacterial pneumonia: No focal consolidation signs, oxygen saturation normal, respiratory rate normal.
+    urti: `Bacterial pneumonia: No focal consolidation signs, oxygen saturation normal, respiratory rate normal.
 Epiglottitis / supraglottitis: No drooling, no stridor, no tripod positioning, pharynx visualised without distress.
 Peritonsillar abscess: No trismus, no uvular deviation, no muffled voice unless documented.
 Influenza with complications: Vital signs stable, no respiratory distress, no secondary bacterial infection signs.
