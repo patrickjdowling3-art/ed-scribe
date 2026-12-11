@@ -661,6 +661,12 @@
   .tool-sex { margin-top: 10px; }
   .exam-joints { margin: 4px 0 8px 22px; }
   .dob-row { display: grid; grid-template-columns: 1fr 1.3fr 1.2fr; gap: 8px; }
+  .hpi-ago { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 8px; align-items: center; }
+  .hpi-ago span { color: var(--text2); font-size: 15px; }
+  .hpi-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .hpi-pair label { font-size: 13px; color: var(--text2); }
+  .hpi-hint { font-size: 14px; color: var(--text3); margin-bottom: 12px; }
+  #hpi-body .chip-list + .chip-list, #hpi-body input + .chip-list { margin-top: 8px; }
   .lab-row {
     display: grid;
     grid-template-columns: minmax(90px, 1fr) 110px auto;
@@ -874,6 +880,18 @@
     </div>
   </div>
 
+  <!-- History of present illness -->
+  <div class="section">
+    <div class="section-header open" onclick="toggleSection(this)">
+      <div class="section-title"><div class="section-dot" id="dot-hpi"></div>History of Present Illness</div>
+      <span class="chevron" style="transform:rotate(180deg)">▼</span>
+    </div>
+    <div class="section-body open">
+      <div style="font-size:15px;color:var(--text3);margin-bottom:10px;">For when Heidi isn't in use. Leave it blank to keep the HPI out of the note.</div>
+      <div id="hpi-body"></div>
+    </div>
+  </div>
+
   <!-- Review of systems -->
   <div class="section">
     <div class="section-header open" onclick="toggleSection(this)">
@@ -924,7 +942,7 @@
         </div>
         <div class="vital-field">
           <label>Sex</label>
-          <select id="pt-sex" onchange="applyPertinentROS();markExamDirty()">
+          <select id="pt-sex" onchange="applyPertinentROS();onHpiSexChange();markExamDirty()">
             <option value="male">Male</option>
             <option value="female">Female</option>
             <option value="person">Person</option>
@@ -1627,6 +1645,7 @@ window.addEventListener('DOMContentLoaded', () => {
   initExamSectionToggles();
   buildLabsTab();
   initDobSelects();
+  resetHPI();
 });
 
 // ============================================================
@@ -1774,15 +1793,22 @@ function resetROS() {
   renderPertinentROS('none', []);
 }
 
-function generateROSOutput() {
+// A complained-of finding with its detail answers in brackets
+function rosFindingText(sysKey, finding) {
+  const details = Object.values(rosDetailState[sysKey][finding] || {}).filter(Boolean);
+  return details.length ? `${finding} (${details.join(', ')})` : finding;
+}
+
+// skip: 'sys|finding' keys to leave out (the pertinent items when the HPI already reports them)
+function generateROSOutput(skip = new Set()) {
   const lines = [];
   Object.entries(ROS_SYSTEMS).forEach(([sysKey, sys]) => {
     const complained = [];
     const denied = [];
     Object.entries(rosState[sysKey]).forEach(([finding, state]) => {
+      if (skip.has(sysKey + '|' + finding)) return;
       if (state === 2) {
-        const details = Object.values(rosDetailState[sysKey][finding] || {}).filter(Boolean);
-        complained.push(details.length ? `${finding} (${details.join(', ')})` : finding);
+        complained.push(rosFindingText(sysKey, finding));
       } else if (state === 1) {
         denied.push(finding);
       }
@@ -1952,6 +1978,782 @@ function updateDot(id, state) {
   dot.className = 'section-dot';
   if (state === 'active' || state === 'partial') dot.classList.add('active');
   if (state === 'complained') dot.classList.add('partial');
+}
+
+// ============================================================
+// HISTORY OF PRESENT ILLNESS
+// ============================================================
+// Item: {key, label, type, options, other, otherLabel, lead, say, prefix, early, only}
+//   type: 'multi' | 'single' (chip rows) | 'text' | 'textarea' | 'ago' | 'course' | 'severity' | 'visit' | 'hint'
+//   options: 'Label[=printed text][|F|M]'; printed text defaults to the label with its first letter lower-cased
+//   other: adds a free-text box stored as hpiState[key + '.text']
+//   lead: the words before the answers in the note ("<lead> <answers>."; without one, "<Label>: <answers>.")
+//   say: {option: whole sentence}; sayWithText: {option: sentence with {text} for the item's free-text box}
+//   prefix: answers go in front of the complaint ("central chest pain"); early: shown straight after "Doing at onset"
+// hpiState[key] is a string[] for chip rows and a string for inputs.
+
+const HPI_DEFAULT_DOING = ['At rest=at rest', 'Exertion=during exertion', 'Sleep=during sleep', 'Woke with it=on waking'];
+const HPI_COMMON_INV = ['ECG', 'Bloods=blood tests', 'X-ray=X-ray', 'Ultrasound', 'CT', 'MRI'];
+
+// Location, character and radiation rows for pain complaints
+function painTrio(location, character, radiation, locationPrefix = true) {
+  return [
+    {key:'location', label:'Location', type:'multi', options:location, prefix:locationPrefix, early:true},
+    {key:'character', label:'Character', type:'multi', options:character, other:true, early:true},
+    {key:'radiation', label:'Radiates', type:'multi', options:radiation, early:true}
+  ];
+}
+const yesNo = (key, label, no, yes, extra = {}) => ({key, label, type:'single', options:['No','Yes'], say:{No:no, Yes:yes}, ...extra});
+
+const COMPLAINT_HPI = {
+  none: {
+    noun: '', severity: true,
+    worse: ['Movement', 'Rest'], better: ['Rest', 'Analgesia'], preRx: ['Paracetamol', 'Ibuprofen'],
+    items: []
+  },
+  chest_pain: {
+    noun: 'chest pain', severity: true,
+    doing: ['At rest=at rest', 'Exertion=during exertion', 'Sleep=during sleep', 'Emotional stress=during emotional stress', 'After eating=after eating'],
+    worse: ['Exertion', 'Deep breathing', 'Lying flat', 'Movement', 'Palpation', 'Eating'],
+    better: ['Rest', 'GTN', 'Sitting forward', 'Antacid=an antacid', 'Analgesia'],
+    preRx: ['Aspirin', 'GTN', 'Antacid=an antacid', 'Paracetamol', 'Ibuprofen'],
+    inv: ['Echo', 'Stress test', 'Angiogram', 'CTCA'],
+    items: [
+      ...painTrio(['Central', 'Left-sided', 'Right-sided', 'Epigastric', 'Diffuse'],
+        ['Pressure', 'Tightness', 'Sharp', 'Burning', 'Tearing', 'Aching'],
+        ['Left arm=the left arm', 'Right arm=the right arm', 'Jaw=the jaw', 'Neck=the neck', 'Back=the back', 'Between shoulder blades=between the shoulder blades', 'None=non-radiating']),
+      {key:'risk_factors', label:'Cardiac risk factors', type:'multi', options:['Hypertension', 'Diabetes', 'High cholesterol', 'Smoker', 'Family history of premature CAD', 'Known CAD']}
+    ]
+  },
+  sob: {
+    noun: 'shortness of breath', severity: false,
+    doing: ['At rest=at rest', 'Exertion=during exertion', 'Woke from sleep=on waking from sleep', 'After allergen exposure=after allergen exposure'],
+    worse: ['Exertion', 'Lying flat', 'Cold air', 'Allergens'],
+    better: ['Rest', 'Sitting upright', 'Inhaler', 'Oxygen'],
+    preRx: ['Salbutamol', 'Steroids', 'Antibiotics', 'Diuretic=a diuretic'],
+    inv: ['Spirometry', 'Echo', 'CTPA'],
+    items: [
+      {key:'exercise_tolerance', label:'Exercise tolerance', type:'text', placeholder:'e.g. usually 2 flights, now 10 m'},
+      {key:'known_disease', label:'Known heart/lung disease', type:'multi', options:['Asthma', 'COPD', 'Heart failure', 'ILD', 'Previous PE'], lead:'Background of'},
+      yesNo('home_oxygen', 'Home oxygen', 'Not on home oxygen.', 'On home oxygen.'),
+      {key:'vte_risk', label:'VTE risk', type:'multi', options:['Recent surgery', 'Immobility', 'Long-haul travel', 'Active cancer', 'OCP/HRT', 'Previous VTE'], lead:'VTE risk factors:'}
+    ]
+  },
+  abdo_pain: {
+    noun: 'abdominal pain', severity: true,
+    worse: ['Eating', 'Movement', 'Coughing', 'Lying flat'],
+    better: ['Lying still', 'Vomiting', 'Opening bowels', 'Eating', 'Analgesia'],
+    preRx: ['Paracetamol', 'Ibuprofen', 'Opioid=an opioid', 'Antacid=an antacid', 'Antiemetic=an antiemetic'],
+    inv: ['Endoscopy', 'Colonoscopy'],
+    items: [
+      ...painTrio(['RUQ', 'Epigastric', 'LUQ', 'Right flank', 'Periumbilical', 'Left flank', 'RIF', 'Suprapubic', 'LIF', 'Generalised'],
+        ['Colicky', 'Constant', 'Sharp', 'Dull', 'Cramping', 'Burning'],
+        ['Back=the back', 'Shoulder tip=the shoulder tip', 'Groin=the groin', 'None=non-radiating']),
+      {key:'migration', label:'Migration', type:'text', placeholder:'e.g. periumbilical to RIF', lead:'Pain migrated'},
+      {key:'last_bowel', label:'Last bowel motion', type:'text'},
+      {key:'lmp', label:'LMP', type:'text', only:'F', lead:'Last menstrual period'},
+      {key:'pregnancy', label:'Pregnancy', type:'single', only:'F', options:['Not possible', 'Possible', 'Known pregnant'],
+        say:{'Not possible':'Pregnancy not possible.', 'Possible':'Pregnancy possible.', 'Known pregnant':'Known to be pregnant.'}},
+      {key:'abdo_surgery', label:'Previous abdominal surgery', type:'text'}
+    ]
+  },
+  back_pain: {
+    noun: 'back pain', severity: true,
+    worse: ['Movement', 'Sitting', 'Standing', 'Coughing/straining=coughing or straining', 'At night=lying down at night'],
+    better: ['Rest', 'Movement', 'Lying flat', 'Heat', 'Analgesia'],
+    preRx: ['Paracetamol', 'Ibuprofen', 'Opioid=an opioid', 'Muscle relaxant=a muscle relaxant'],
+    items: [
+      ...painTrio(['Lumbar', 'Thoracic', 'Sacral', 'Left paraspinal', 'Right paraspinal'],
+        ['Aching', 'Sharp', 'Burning', 'Shooting', 'Tearing'],
+        ['Buttock=the buttock', 'Left leg=the left leg', 'Right leg=the right leg', 'Below knee=below the knee', 'Abdomen=the abdomen', 'None=non-radiating']),
+      {key:'trigger', label:'Trigger', type:'multi', options:['Lifting', 'Twisting', 'Fall=a fall', 'None'], say:{None:'No clear trigger.'}, lead:'Brought on by'},
+      {key:'back_history', label:'History', type:'multi', lead:'Relevant history:',
+        options:['Cancer', 'IV drug use', 'Immunosuppression', 'Long-term steroids', 'Recent spinal procedure', 'Anticoagulants=anticoagulant use']}
+    ]
+  },
+  syncope: {
+    noun: 'an episode of loss of consciousness', severity: false,
+    doing: ['Standing=while standing', 'Sitting=while sitting', 'Lying=while lying down', 'Exertion=during exertion', 'Standing up quickly=on standing up quickly',
+      'Prolonged standing=after prolonged standing', 'Micturition/defecation=during micturition or defecation', 'Coughing=while coughing',
+      'After a meal=after a meal', 'Emotional trigger=after an emotional trigger'],
+    inv: ['Holter', 'Echo', 'Tilt-table test', 'EEG'],
+    items: [
+      {key:'warning', label:'Warning symptoms', type:'multi', say:{None:'No warning symptoms.'}, lead:'Warning symptoms:',
+        options:['Lightheadedness', 'Nausea', 'Sweating/warmth=sweating or warmth', 'Tunnel vision', 'None']},
+      {key:'loc_duration', label:'Loss of consciousness duration', type:'text', placeholder:'e.g. about 30 seconds', lead:'Loss of consciousness lasted'},
+      {key:'witnessed', label:'Witnessed', type:'single', options:['No', 'Yes'], other:true, otherLabel:'witness account',
+        say:{No:'Unwitnessed.', Yes:'Witnessed.'}, sayWithText:{Yes:'Witnessed: {text}.'}},
+      {key:'injury', label:'Injury', type:'multi', options:['None', 'Head strike'], other:true, say:{None:'No injury sustained.'}},
+      {key:'recovery', label:'Recovery', type:'single', options:['Immediate', 'Gradual', 'Confused afterwards']},
+      {key:'confused_for', label:'Confused for', type:'text', placeholder:'e.g. 10 minutes', lead:'Confused for'},
+      {key:'episodes', label:'Number of episodes', type:'text'},
+      yesNo('fh_scd', 'Family history of sudden cardiac death', 'No family history of sudden cardiac death.', 'Family history of sudden cardiac death.')
+    ]
+  },
+  headache: {
+    noun: 'headache', severity: true,
+    onsetTypes: ['Thunderclap (peak < 1 min)=thunderclap'],
+    worse: ['Light', 'Noise', 'Lying flat', 'Standing', 'Coughing', 'Movement'],
+    better: ['Dark room=a dark room', 'Sleep', 'Lying flat', 'Analgesia'],
+    preRx: ['Paracetamol', 'Ibuprofen', 'Triptan=a triptan', 'Opioid=an opioid'],
+    inv: ['Lumbar puncture'],
+    items: [
+      ...painTrio(['Frontal', 'Temporal', 'Occipital', 'Left-sided', 'Right-sided', 'Generalised', 'Behind the eye=retro-orbital'],
+        ['Throbbing', 'Pressure', 'Sharp', 'Band-like'],
+        ['Neck=the neck', 'Face=the face', 'None=non-radiating']),
+      yesNo('worst_ever', 'Worst ever', 'Not the worst headache of their life.', 'Described as the worst headache of their life.'),
+      yesNo('different', 'Different from usual headaches', 'Similar to their usual headaches.', 'Different from their usual headaches.'),
+      yesNo('woke', 'Woke from sleep', 'Did not wake them from sleep.', 'Woke them from sleep.'),
+      {key:'triggers', label:'Triggers', type:'multi', options:['Exertion', 'Sex', 'Coughing/straining=coughing or straining', 'Head injury=a head injury'], lead:'Brought on by'},
+      yesNo('anticoagulants', 'Anticoagulants', 'Not on anticoagulants.', 'Takes anticoagulants.')
+    ]
+  },
+  ams: {
+    noun: 'altered mental status', severity: false,
+    inv: ['EEG', 'Lumbar puncture'],
+    items: [
+      {key:'baseline', label:'Baseline mental state', type:'text'},
+      {key:'last_normal', label:'Last seen normal', type:'text'},
+      {key:'time_course', label:'Time course', type:'single', options:['Sudden', 'Gradual', 'Fluctuating']},
+      {key:'ingestion', label:'Possible ingestion or medication change', type:'text'},
+      yesNo('recent_fall', 'Recent fall or head injury', 'No recent fall or head injury.', 'Recent fall or head injury.'),
+      {key:'background', label:'Background', type:'multi', options:['Dementia', 'Psychiatric illness', 'Epilepsy', 'Diabetes', 'Alcohol use'], lead:'Background of'}
+    ]
+  },
+  trauma: {
+    noun: 'injuries', severity: true,
+    preRx: ['Paracetamol', 'Ibuprofen', 'Opioid=an opioid', 'Methoxyflurane'],
+    items: [
+      yesNo('head_strike', 'Head strike', 'No head strike.', 'Head strike.'),
+      {key:'amnesia', label:'Amnesia', type:'multi', options:['None', 'Before the event=retrograde', 'After the event=anterograde'], say:{None:'No amnesia.'}, lead:'Amnesia:'},
+      {key:'mobile', label:'Mobile at scene', type:'single', options:['Yes', 'No'], say:{Yes:'Mobile at scene.', No:'Not mobile at scene.'}},
+      {key:'trauma_anticoag', label:'Anticoagulant/antiplatelet', type:'multi', options:['None', 'Warfarin', 'DOAC=a DOAC', 'Antiplatelet=an antiplatelet'],
+        say:{None:'Not on anticoagulants or antiplatelets.'}, lead:'Takes'},
+      yesNo('intoxicated', 'Alcohol or drugs', 'No alcohol or drugs taken.', 'Alcohol or drugs taken.'),
+      {key:'tetanus', label:'Tetanus', type:'single', options:['Up to date', 'Not up to date', 'Unknown'],
+        say:{'Up to date':'Tetanus up to date.', 'Not up to date':'Tetanus not up to date.', 'Unknown':'Tetanus status unknown.'}},
+      {key:'painful_areas', label:'Painful areas', type:'text'}
+    ]
+  },
+  stroke: {
+    noun: 'focal neurological symptoms', severity: false,
+    inv: ['Carotid Doppler'],
+    items: [
+      {key:'last_known_well', label:'Last known well', type:'text'},
+      {key:'discovery', label:'Discovery', type:'single', options:['Witnessed onset', 'Woke with symptoms', 'Found by others'],
+        say:{'Witnessed onset':'Onset witnessed.', 'Woke with symptoms':'Woke with symptoms.', 'Found by others':'Found with symptoms by others.'}},
+      {key:'progression', label:'Progression', type:'single', options:['Improving', 'Worsening', 'Fluctuating', 'Unchanged'], lead:'Symptoms since onset:'},
+      yesNo('prev_stroke', 'Previous stroke/TIA', 'No previous stroke or TIA.', 'Previous stroke or TIA.'),
+      yesNo('known_af', 'Known AF', 'No known AF.', 'Known AF.'),
+      {key:'stroke_anticoag', label:'Anticoagulants', type:'multi', options:['None', 'Warfarin', 'DOAC=a DOAC'], say:{None:'Not on anticoagulants.'}, lead:'Takes'}
+    ]
+  },
+  uro: {
+    noun: 'urinary symptoms', severity: true,
+    worse: ['Movement', 'Passing urine'],
+    better: ['Lying still', 'Analgesia'],
+    preRx: ['Antibiotics', 'Paracetamol', 'Ibuprofen', 'Opioid=an opioid'],
+    inv: ['Urine culture', 'CT KUB'],
+    items: [
+      ...painTrio(['Suprapubic', 'Left flank', 'Right flank', 'Both flanks', 'Groin'],
+        ['Colicky', 'Constant', 'Burning'],
+        ['Groin=the groin', 'Testicle=the testicle|M', 'Labia=the labia|F', 'Abdomen=the abdomen', 'None=non-radiating'], false),
+      yesNo('stones', 'Previous kidney stones', 'No previous kidney stones.', 'Previous kidney stones.'),
+      {key:'prev_utis', label:'Previous UTIs', type:'text'},
+      yesNo('catheter', 'Catheter', 'No urinary catheter.', 'Has a urinary catheter.'),
+      {key:'pregnancy', label:'Pregnancy', type:'single', only:'F', options:['Not possible', 'Possible', 'Known pregnant'],
+        say:{'Not possible':'Pregnancy not possible.', 'Possible':'Pregnancy possible.', 'Known pregnant':'Known to be pregnant.'}}
+    ]
+  },
+  palp: {
+    noun: 'palpitations', severity: false,
+    preRx: ['Beta-blocker=a beta-blocker', 'Usual antiarrhythmic=their usual antiarrhythmic'],
+    inv: ['Holter', 'Echo', 'TFTs'],
+    items: [
+      {key:'palp_character', label:'Character', type:'multi', options:['Fast regular', 'Fast irregular', 'Skipped beats', 'Pounding', 'Fluttering'], lead:'Described as'},
+      {key:'start_stop', label:'Start/stop', type:'single', options:['Sudden=suddenly', 'Gradual=gradually'], lead:'Starts and stops'},
+      {key:'palp_triggers', label:'Triggers', type:'multi', options:['Exertion', 'Caffeine', 'Alcohol', 'Stress', 'At rest', 'Stimulants']},
+      {key:'stopped_by', label:'Stopped by', type:'multi', options:['Spontaneously=stopping on their own', 'Vagal manoeuvres', 'Medication'], lead:'Episodes end by'},
+      {key:'known_arrhythmia', label:'Known arrhythmia', type:'multi', options:['AF', 'SVT', 'WPW', 'Other=another arrhythmia'], lead:'Known'},
+      yesNo('thyroid', 'Thyroid disease', 'No thyroid disease.', 'Known thyroid disease.'),
+      yesNo('fh_scd', 'Family history of sudden cardiac death', 'No family history of sudden cardiac death.', 'Family history of sudden cardiac death.')
+    ]
+  },
+  anaphylaxis: {
+    noun: 'an allergic reaction', severity: false,
+    preRx: ['Adrenaline autoinjector=an adrenaline autoinjector', 'Antihistamine=an antihistamine', 'Steroid=a steroid', 'Salbutamol'],
+    items: [
+      {key:'allergy_trigger', label:'Trigger', type:'multi', options:['Food', 'Medication', 'Insect sting=an insect sting', 'Latex', 'Unknown=unknown'],
+        other:true, otherLabel:'specific food / medication', lead:'Suspected trigger:'},
+      {key:'exposure_time', label:'Time from exposure to symptoms', type:'text', placeholder:'e.g. 15 minutes after eating', lead:'Symptoms began'},
+      {key:'prev_reactions', label:'Previous reactions', type:'single', options:['None', 'Similar', 'Anaphylaxis'],
+        say:{None:'No previous allergic reactions.', Similar:'Previous similar reactions.', Anaphylaxis:'Previous anaphylaxis.'}},
+      yesNo('autoinjector', 'Carries adrenaline autoinjector', 'Does not carry an adrenaline autoinjector.', 'Carries an adrenaline autoinjector.'),
+      yesNo('asthma', 'Asthma', 'No history of asthma.', 'History of asthma.')
+    ]
+  },
+  eye: {
+    noun: 'eye symptoms', severity: true,
+    worse: ['Light', 'Blinking', 'Eye movement'],
+    better: ['Closing the eye', 'Eye drops'],
+    preRx: ['Irrigation', 'Eye drops'],
+    items: [
+      {key:'which_eye', label:'Eye', type:'single', options:['Left=left eye', 'Right=right eye', 'Both=both eyes'], lead:'Affecting the'},
+      {key:'eye_injury', label:'Injury', type:'multi', other:true, otherLabel:'agent / details', say:{None:'No eye injury.'},
+        options:['None', 'Blunt=blunt injury', 'Penetrating=penetrating injury', 'Foreign body', 'Chemical=chemical exposure']},
+      yesNo('contact_lens', 'Contact lens wearer', 'Does not wear contact lenses.', 'Wears contact lenses.'),
+      {key:'usual_vision', label:'Usual vision', type:'text', placeholder:'glasses, usual acuity'},
+      {key:'eye_history', label:'Previous eye surgery or conditions', type:'text'}
+    ]
+  },
+  neck_pain: {
+    noun: 'neck pain', severity: true,
+    worse: ['Movement', 'Coughing', 'Looking up'],
+    better: ['Rest', 'Heat', 'Analgesia'],
+    preRx: ['Paracetamol', 'Ibuprofen', 'Opioid=an opioid'],
+    items: [
+      ...painTrio(['Midline', 'Left-sided', 'Right-sided', 'Upper', 'Lower'],
+        ['Aching', 'Sharp', 'Stiff', 'Shooting'],
+        ['Shoulder=the shoulder', 'Left arm=the left arm', 'Right arm=the right arm', 'Head=the head', 'None=non-radiating']),
+      {key:'neck_injury', label:'Injury', type:'multi', other:true, say:{None:'No injury.'}, lead:'Injury from',
+        options:['None', 'MVC=a motor vehicle collision', 'Fall=a fall', 'Sport']}
+    ]
+  },
+  dvt: {
+    noun: 'leg pain and swelling', severity: true,
+    worse: ['Walking', 'Standing'],
+    better: ['Elevation', 'Rest'],
+    preRx: ['Paracetamol', 'Ibuprofen'],
+    inv: ['Doppler ultrasound', 'D-dimer'],
+    items: [
+      {key:'leg', label:'Leg', type:'single', options:['Left=left leg', 'Right=right leg', 'Both=both legs'], lead:'Affecting the'},
+      {key:'leg_where', label:'Where', type:'multi', options:['Calf', 'Thigh', 'Whole leg'], lead:'Involving the'},
+      {key:'vte_risk', label:'VTE risk', type:'multi', lead:'VTE risk factors:',
+        options:['Recent surgery', 'Immobility', 'Long-haul travel', 'Active cancer', 'OCP/HRT', 'Pregnancy or postpartum|F', 'Previous VTE', 'Family history of VTE']}
+    ]
+  },
+  rash: {
+    noun: 'a rash', severity: false,
+    worse: ['Heat', 'Scratching', 'Sunlight'],
+    better: ['Antihistamine=an antihistamine', 'Emollient=emollient', 'Steroid cream'],
+    preRx: ['Antihistamine=an antihistamine', 'Emollient=emollient', 'Steroid cream'],
+    items: [
+      {key:'rash_where', label:'Where', type:'multi', lead:'Distribution:',
+        options:['Face', 'Trunk', 'Arms', 'Legs', 'Palms/soles=palms and soles', 'Mouth/mucosa=mouth or mucosa', 'Generalised']},
+      {key:'spread', label:'Spread', type:'single', options:['Spreading', 'Static', 'Fading'], lead:'Rash is'},
+      {key:'rash_triggers', label:'Possible triggers', type:'multi', other:true,
+        options:['New medication=a new medication', 'Food', 'Soaps/detergents=soaps or detergents', 'Plants', 'Animals', 'Sick contacts']},
+      {key:'recent_illness', label:'Recent illness', type:'text'}
+    ]
+  },
+  abscess: {
+    noun: 'a skin abscess', severity: true,
+    worse: ['Pressure', 'Movement'],
+    better: ['Warm compress=warm compresses', 'Drainage'],
+    preRx: ['Antibiotics', 'Paracetamol', 'Ibuprofen'],
+    inv: ['Wound swab'],
+    items: [
+      {key:'prev_abscesses', label:'Previous abscesses', type:'single', options:['No', 'Yes', 'Recurrent'],
+        say:{No:'No previous abscesses.', Yes:'Previous abscesses.', Recurrent:'Recurrent abscesses.'}},
+      {key:'abscess_risk', label:'Risk factors', type:'multi', options:['Diabetes', 'Immunosuppression', 'IV drug use', 'Previous MRSA']}
+    ]
+  },
+  gi_bleed: {
+    noun: 'GI bleeding', severity: false,
+    inv: ['Endoscopy', 'Colonoscopy'],
+    items: [
+      {key:'amount', label:'Amount', type:'text', placeholder:'amount / number of episodes'},
+      {key:'bleed_meds', label:'Medications', type:'multi', options:['Anticoagulant=an anticoagulant', 'Antiplatelet=an antiplatelet', 'NSAID=an NSAID', 'Steroid=a steroid'], lead:'Takes'},
+      yesNo('alcohol', 'Alcohol excess', 'No alcohol excess.', 'Alcohol excess.'),
+      yesNo('liver', 'Liver disease or varices', 'No known liver disease or varices.', 'Known liver disease or varices.'),
+      yesNo('prev_bleed', 'Previous GI bleed', 'No previous GI bleed.', 'Previous GI bleed.')
+    ]
+  },
+  urti: {
+    noun: 'cold and flu symptoms', severity: false,
+    preRx: ['Paracetamol', 'Ibuprofen', 'Decongestant=a decongestant', 'Antibiotics'],
+    inv: ['Viral swab'],
+    items: [
+      {key:'sick_contacts', label:'Sick contacts', type:'multi', options:['Household', 'Work/school=work or school', 'None'], say:{None:'No sick contacts.'}, lead:'Sick contacts at'},
+      {key:'travel', label:'Recent travel', type:'text'},
+      {key:'vaccinated', label:'Vaccinated this season', type:'multi', options:['Flu', 'COVID'], lead:'Vaccinated this season against'},
+      {key:'max_temp', label:'Highest temperature', type:'text', placeholder:'e.g. 38.5 °C'}
+    ]
+  },
+  nvd: {
+    noun: 'nausea, vomiting and diarrhoea', severity: false,
+    preRx: ['Antiemetic=an antiemetic', 'Loperamide', 'Oral rehydration'],
+    inv: ['Stool culture'],
+    items: [
+      {key:'vomits', label:'Vomits per day', type:'text'},
+      {key:'stools', label:'Stools per day', type:'text'},
+      {key:'blood', label:'Blood', type:'multi', options:['None', 'In vomit', 'In stool'], say:{None:'No blood in vomit or stool.'}, lead:'Blood'},
+      yesNo('nvd_contacts', 'Sick contacts', 'No sick contacts.', 'Sick contacts.'),
+      {key:'travel', label:'Recent travel', type:'text'},
+      yesNo('recent_abx', 'Recent antibiotics', 'No recent antibiotics.', 'Recent antibiotics.'),
+      {key:'food', label:'Suspect food', type:'text'}
+    ]
+  },
+  joint_pain: {
+    noun: 'joint pain', severity: true,
+    worse: ['Movement', 'Weight-bearing', 'Rest'],
+    better: ['Rest', 'Movement', 'NSAIDs', 'Ice'],
+    preRx: ['Paracetamol', 'NSAID=an NSAID', 'Colchicine', 'Steroid=a steroid'],
+    inv: ['Joint aspiration', 'Uric acid'],
+    items: [
+      {key:'character', label:'Character', type:'multi', options:['Aching', 'Sharp', 'Burning', 'Throbbing'], other:true, early:true},
+      {key:'pattern', label:'Pattern', type:'single', lead:'Affecting',
+        options:['Single joint=a single joint', 'Several joints=several joints', 'Moving joint to joint=joints in turn (migratory)']},
+      {key:'joint_injury', label:'Injury', type:'single', options:['No', 'Yes'], other:true, say:{No:'No injury.', Yes:'Injury.'}, sayWithText:{Yes:'Injury: {text}.'}},
+      {key:'stiffness', label:'Morning stiffness', type:'text', placeholder:'e.g. 30 minutes'},
+      {key:'prev_joint', label:'Previous gout or arthritis', type:'single', options:['No', 'Gout', 'Inflammatory arthritis', 'Osteoarthritis'],
+        say:{No:'No previous gout or arthritis.', Gout:'Previous gout.', 'Inflammatory arthritis':'Known inflammatory arthritis.', Osteoarthritis:'Known osteoarthritis.'}}
+    ]
+  },
+  substance: {
+    noun: 'substance use', severity: false,
+    items: [
+      {key:'substances', label:'Substances', type:'multi', other:true, options:['Alcohol', 'Opioids', 'Benzodiazepines', 'Stimulants', 'Cannabis', 'GHB']},
+      {key:'amount', label:'Amount', type:'text'},
+      {key:'last_use', label:'Time of last use', type:'text'},
+      {key:'route', label:'Route', type:'multi', options:['Oral', 'IV', 'Inhaled', 'Intranasal']},
+      {key:'intent', label:'Intent', type:'single', options:['Recreational', 'Intentional overdose', 'Accidental', 'Unknown']},
+      {key:'withdrawal', label:'Previous withdrawal', type:'multi', options:['None', 'Seizures', 'DTs'],
+        say:{None:'No previous complicated withdrawal.'}, lead:'Previous withdrawal complicated by'},
+      yesNo('naloxone', 'Naloxone before arrival', 'No naloxone before arrival.', 'Naloxone given before arrival.')
+    ]
+  }
+};
+
+const HPI_IGNORED_FOR_USE = ['onset_ago.unit'];
+const HPI_CARRY_OVER = ['pregnancy', 'lmp', 'vte_risk', 'fh_scd', 'travel'];   // same question in more than one complaint
+let hpiState = {};
+let hpiLastComplaint = 'none';
+let hpiComplaintEdited = false;
+
+function hpiOption(opt) {
+  const [main, only] = opt.split('|');
+  const [label, out] = main.split('=');
+  return {label, out: out !== undefined ? out : hpiLower(label), only};
+}
+function hpiLower(s) {
+  return s && !(s[1] && s[1] === s[1].toUpperCase() && s[1] !== s[1].toLowerCase()) ? s[0].toLowerCase() + s.slice(1) : s;
+}
+
+function hpiSexAllows(only) {
+  const sex = document.getElementById('pt-sex').value;
+  return !only || sex === 'person' || (only === 'F' ? sex === 'female' : sex === 'male');
+}
+
+function hpiConfig(complaint) {
+  return COMPLAINT_HPI[complaint] || COMPLAINT_HPI.none;
+}
+
+// The shared block plus the complaint's own items, filtered by sex
+function hpiItemsFor(complaint) {
+  const cfg = hpiConfig(complaint);
+  const early = cfg.items.filter(i => i.early), late = cfg.items.filter(i => !i.early);
+  const items = [
+    {key:'complaint', label:'Presenting with', type:'text'},
+    {key:'source', label:'History from', type:'multi', other:true,
+      options:['Patient=the patient', 'Family=family', 'Paramedics=paramedics', 'Carer=carer', 'Interpreter used']},
+    {key:'onset_type', label:'Onset', type:'single', options:[...(cfg.onsetTypes || []), 'Sudden', 'Gradual']},
+    {key:'onset_ago', label:'Started', type:'ago'},
+    {key:'onset_doing', label:'Doing at onset', type:'multi', options:cfg.doing || HPI_DEFAULT_DOING, other:true},
+    ...early,
+    {key:'course', label:'Course', type:'course'},
+    cfg.severity && {key:'severity', label:'Severity (0–10)', type:'severity'},
+    cfg.worse && {key:'worse', label:'Worse with', type:'multi', options:cfg.worse, other:true},
+    cfg.better && {key:'better', label:'Better with', type:'multi', options:cfg.better, other:true},
+    cfg.preRx && {key:'pre_rx', label:'Treatment before arrival', type:'multi', options:cfg.preRx, other:true},
+    cfg.preRx && {key:'pre_rx_effect', label:'Effect of treatment', type:'single',
+      options:['Helped=with relief', 'Partial relief=with partial relief', 'No effect=without effect']},
+    ...late,
+    {key:'prev_similar', label:'Previous similar episodes', type:'single', options:['No', 'Yes'], other:true, otherLabel:'details'},
+    {key:'prev_inv', label:'Previous investigations', type:'multi', options:[...HPI_COMMON_INV, ...(cfg.inv || [])], other:true, otherLabel:'results'},
+    {key:'recent_visit', label:'Recent visits for this', type:'visit',
+      options:['None', 'GP', 'ED', 'Urgent care=urgent care', 'Specialist=a specialist']},
+    {key:'assoc', type:'hint'},
+    {key:'extra', label:'Additional history', type:'textarea'}
+  ].filter(Boolean);
+  return items.filter(i => hpiSexAllows(i.only)).map(i => i.options
+    ? {...i, options: i.options.filter(o => hpiSexAllows(hpiOption(o).only))} : i);
+}
+
+// Every hpiState key an item can hold
+function hpiItemKeys(item) {
+  switch (item.type) {
+    case 'ago': return ['onset_ago.n', 'onset_ago.unit'];
+    case 'course': return ['course', 'course.length', 'trend'];
+    case 'severity': return ['severity.now', 'severity.worst'];
+    case 'visit': return ['recent_visit', 'recent_visit.when', 'recent_visit.outcome'];
+    case 'hint': return [];
+    default: return item.other ? [item.key, item.key + '.text'] : [item.key];
+  }
+}
+
+function hpiChipRow(key, options, single, chosen) {
+  return `<div class="chip-list"${single ? ' data-single' : ''}>` + options.map(o => {
+    const {label} = hpiOption(o);
+    return `<span class="chip hpi-chip${chosen.includes(label) ? ' selected' : ''}" data-key="${escAttr(key)}" data-value="${escAttr(label)}" onclick="toggleHpiChip(this)">${label}</span>`;
+  }).join('') + '</div>';
+}
+function hpiInput(key, placeholder = '', extraStyle = '') {
+  return `<input type="text" data-hpi="${key}" value="${escAttr(hpiState[key] || '')}" placeholder="${escAttr(placeholder)}" autocomplete="off" oninput="setHpi(this)" style="${extraStyle}">`;
+}
+function hpiSelect(key, options, fallback = '') {
+  const value = hpiState[key] || fallback;
+  return `<select data-hpi="${key}" onchange="setHpi(this)">` +
+    options.map(([v, t]) => `<option value="${v}"${v === value ? ' selected' : ''}>${t}</option>`).join('') + '</select>';
+}
+
+function renderHPI() {
+  const body = document.getElementById('hpi-body');
+  if (!body) return;
+  const complaint = document.getElementById('complaint-select').value;
+  const scale = [['', '–'], ...Array.from({length: 11}, (_, n) => [String(n), String(n)])];
+  body.innerHTML = hpiItemsFor(complaint).map(item => {
+    const label = item.label ? `<div class="field-label">${item.label}</div>` : '';
+    let html = '';
+    switch (item.type) {
+      case 'multi': case 'single':
+        html = hpiChipRow(item.key, item.options, item.type === 'single', hpiState[item.key] || []);
+        if (item.other) html += hpiInput(item.key + '.text', item.otherLabel || 'other', 'margin-top:6px');
+        break;
+      case 'text': html = hpiInput(item.key, item.placeholder || ''); break;
+      case 'textarea':
+        html = `<textarea data-hpi="${item.key}" rows="3" oninput="setHpi(this)" style="${ROS_INPUT_STYLE}resize:vertical;">${escAttr(hpiState[item.key] || '')}</textarea>`;
+        break;
+      case 'ago':
+        html = `<div class="hpi-ago"><input type="number" data-hpi="onset_ago.n" min="0" value="${escAttr(hpiState['onset_ago.n'] || '')}" oninput="setHpi(this)">` +
+          hpiSelect('onset_ago.unit', ['minutes', 'hours', 'days', 'weeks', 'months'].map(u => [u, u]), 'hours') + '<span>ago</span></div>';
+        break;
+      case 'course':
+        html = hpiChipRow('course', ['Constant', 'Intermittent'], true, hpiState.course || []) +
+          hpiInput('course.length', 'episode length', 'margin-top:6px') +
+          hpiChipRow('trend', ['Worsening', 'Improving', 'Unchanged', 'Resolved=now resolved'], true, hpiState.trend || []);
+        break;
+      case 'severity':
+        html = `<div class="hpi-pair"><label>Now ${hpiSelect('severity.now', scale)}</label><label>Worst ${hpiSelect('severity.worst', scale)}</label></div>`;
+        break;
+      case 'visit':
+        html = hpiChipRow('recent_visit', item.options, false, hpiState.recent_visit || []) +
+          `<div class="hpi-pair" style="margin-top:6px">${hpiInput('recent_visit.when', 'when')}${hpiInput('recent_visit.outcome', 'outcome')}</div>`;
+        break;
+      case 'hint':
+        return '<div id="hpi-assoc-hint" class="hpi-hint">Associated symptoms: taken from the pertinent review of systems below</div>';
+    }
+    return `<div class="field-group" data-hpi-item="${item.key}">${label}${html}</div>`;
+  }).join('');
+  updateHpiDot();
+}
+
+function toggleHpiChip(el) {
+  const {key, value} = el.dataset;
+  const single = el.parentElement.hasAttribute('data-single');
+  let chosen = hpiState[key] || [];
+  if (chosen.includes(value)) chosen = chosen.filter(v => v !== value);
+  else if (single || value === 'None') chosen = [value];
+  else chosen = [...chosen.filter(v => v !== 'None'), value];
+  hpiState[key] = chosen;
+  el.parentElement.querySelectorAll('.hpi-chip').forEach(c => c.classList.toggle('selected', chosen.includes(c.dataset.value)));
+  markExamDirty();
+  updateHpiDot();
+}
+
+function setHpi(el) {
+  const key = el.dataset.hpi;
+  hpiState[key] = el.value;
+  if (key === 'complaint') hpiComplaintEdited = el.value.trim() !== '';
+  markExamDirty();
+  updateHpiDot();
+}
+
+function hpiInUse() {
+  return Object.entries(hpiState).some(([key, value]) => {
+    if (HPI_IGNORED_FOR_USE.includes(key)) return false;
+    if (key === 'complaint' && !hpiComplaintEdited) return false;
+    return Array.isArray(value) ? value.length > 0 : String(value || '').trim() !== '';
+  });
+}
+
+function updateHpiDot() {
+  updateDot('dot-hpi', hpiInUse() ? 'active' : 'off');
+}
+
+// Drop answers the current complaint and sex no longer offer; typed boxes of rows that remain are kept
+function pruneHpiState() {
+  const items = hpiItemsFor(document.getElementById('complaint-select').value);
+  const allowed = new Set(items.flatMap(hpiItemKeys));
+  const chipOptions = {course: ['Constant', 'Intermittent'], trend: ['Worsening', 'Improving', 'Unchanged', 'Resolved']};
+  items.filter(i => i.options).forEach(i => { chipOptions[i.key] = i.options.map(o => hpiOption(o).label); });
+  Object.keys(hpiState).forEach(key => {
+    if (!allowed.has(key)) delete hpiState[key];
+    else if (Array.isArray(hpiState[key]) && chipOptions[key]) hpiState[key] = hpiState[key].filter(v => chipOptions[key].includes(v));
+  });
+}
+
+function onHpiComplaintChange() {
+  const complaint = document.getElementById('complaint-select').value;
+  if (complaint !== hpiLastComplaint) {
+    hpiConfig(hpiLastComplaint).items.filter(i => !HPI_CARRY_OVER.includes(i.key))
+      .flatMap(hpiItemKeys).forEach(key => { delete hpiState[key]; });
+    hpiLastComplaint = complaint;
+  }
+  pruneHpiState();
+  if (!hpiComplaintEdited) hpiState.complaint = hpiConfig(complaint).noun;
+  renderHPI();
+}
+
+function onHpiSexChange() {
+  pruneHpiState();
+  renderHPI();
+}
+
+function resetHPI() {
+  hpiLastComplaint = document.getElementById('complaint-select').value;
+  hpiState = {complaint: hpiConfig(hpiLastComplaint).noun};
+  hpiComplaintEdited = false;
+  renderHPI();
+}
+
+// ---------- HPI paragraph ----------
+const HPI_HEIDI = ' Where the transcribed or dictated history conflicts with the HISTORY OF PRESENT ILLNESS above, overwrite the HPI with the transcribed history; otherwise keep the HPI as written.';
+const HPI_TREND = {Worsening:'worsening', Improving:'improving', Unchanged:'unchanged', Resolved:'now resolved'};
+
+// Free text placed inside a sentence: trimmed, without a closing full stop
+function hpiBare(text) {
+  return String(text || '').trim().replace(/\.+$/, '');
+}
+// Free text as a whole sentence: first letter capitalised, one closing full stop unless it ends in . ! or ?
+function hpiSentence(text) {
+  const t = String(text || '').trim();
+  if (!t) return '';
+  const c = t[0].toUpperCase() + t.slice(1);
+  return /[.!?]$/.test(c) ? c : c + '.';
+}
+
+// Printed text of the chips chosen in a row, in the order they were tapped
+function hpiChosenOuts(key, options) {
+  const opts = (options || []).map(hpiOption);
+  return (hpiState[key] || []).map(label => (opts.find(o => o.label === label) || {out: hpiLower(label)}).out);
+}
+
+// HPI answers that already describe a pertinent ROS item. When the answer is given, that item's
+// "does not complain of" is left out of the HPI so the paragraph can't contradict itself.
+// Conditions: 'key' = any answer, 'key=Chip' = that chip chosen, 'key~word' = typed text contains the word.
+const HPI_RADIATES = ['radiation=Left arm', 'radiation=Right arm', 'radiation=Jaw', 'radiation=Neck', 'radiation=Back', 'radiation=Between shoulder blades'];
+const HPI_ROS_COVERS = {
+  chest_pain: [
+    [HPI_RADIATES, ['pain radiating to arm, jaw or back']],
+    [['onset_doing=Exertion', 'worse=Exertion'], ['exertional chest pain']],
+    [['worse=Deep breathing'], ['pleuritic chest pain']]
+  ],
+  sob: [
+    [['worse=Lying flat'], ['orthopnoea']],
+    [['onset_doing=Woke from sleep'], ['paroxysmal nocturnal dyspnoea']]
+  ],
+  abdo_pain: [[['better=Vomiting'], ['vomiting']]],
+  back_pain: [[['radiation=Abdomen'], ['abdominal pain']]],
+  syncope: [
+    [['recovery=Confused afterwards', 'confused_for'], ['confusion or cognitive change']],
+    [['warning=Lightheadedness'], ['dizziness or vertigo']]
+  ],
+  headache: [[['worse=Light'], ['photophobia']]],
+  trauma: [
+    [['painful_areas~neck'], ['neck pain']],
+    [['painful_areas~back'], ['back pain']],
+    [['painful_areas~chest'], ['chest pain']],
+    [['painful_areas~abdo'], ['abdominal pain']],
+    [['painful_areas~head'], ['headache']]
+  ],
+  uro: [
+    [['location=Left flank', 'location=Right flank', 'location=Both flanks'], ['flank pain']],
+    [['location=Suprapubic'], ['suprapubic pain']],
+    [['radiation=Testicle'], ['testicular pain']],
+    [['worse=Passing urine'], ['dysuria']]
+  ],
+  eye: [
+    [['worse=Light'], ['photophobia']],
+    [['severity.now', 'severity.worst'], ['eye pain']]
+  ],
+  neck_pain: [
+    [['radiation=Head'], ['headache']],
+    [['character=Stiff'], ['neck stiffness']]
+  ],
+  dvt: [[['vte_risk=Previous VTE'], ['blood clot history']]],
+  urti: [[['max_temp'], ['fever']]],
+  nvd: [
+    [['complaint~nausea'], ['nausea']],
+    [['complaint~vomit', 'vomits'], ['vomiting']],
+    [['complaint~diarrh', 'stools'], ['diarrhoea']],
+    [['blood=In stool'], ['rectal bleeding']]
+  ],
+  joint_pain: [[['stiffness'], ['joint stiffness']]],
+  abscess: [[['abscess_risk=IV drug use'], ['substance use concerns']]]
+};
+
+function hpiConditionMet(condition) {
+  const [, key, op, arg] = condition.match(/^([^=~]+)(?:([=~])(.*))?$/);
+  const value = hpiState[key];
+  if (op === '=') return Array.isArray(value) && value.includes(arg);
+  if (op === '~') return String(value || '').toLowerCase().includes(arg.toLowerCase());
+  return Array.isArray(value) ? value.length > 0 : String(value || '').trim() !== '';
+}
+
+// Pertinent findings whose "does not complain of" the HPI answers make redundant
+function hpiCoveredFindings(complaint) {
+  const covered = new Set();
+  (HPI_ROS_COVERS[complaint] || []).forEach(([conditions, findings]) => {
+    if (conditions.some(hpiConditionMet)) findings.forEach(f => covered.add(f));
+  });
+  return covered;
+}
+
+// "Associated with X and Y; no A, B, and C." from the complaint's pertinent ROS answers
+function hpiAssociatedSentence() {
+  const covered = hpiCoveredFindings(document.getElementById('complaint-select').value);
+  const pos = [], neg = [];
+  pertinentKeys.forEach(k => {
+    const [sys, finding] = k.split('|');
+    const state = rosState[sys][finding];
+    if (state === 2) pos.push(rosFindingText(sys, finding));
+    else if (state === 1 && !covered.has(finding)) neg.push(finding);
+  });
+  if (pos.length && neg.length) return `Associated with ${joinAnd(pos)}; no ${joinAnd(neg)}.`;
+  if (pos.length) return `Associated with ${joinAnd(pos)}.`;
+  if (neg.length) return `No ${joinAnd(neg)}.`;
+  return '';
+}
+
+// The HPI paragraph, or '' when nothing in the HPI has been answered
+function hpiText() {
+  if (!hpiInUse()) return '';
+  const complaint = document.getElementById('complaint-select').value;
+  const cfg = hpiConfig(complaint);
+  const items = hpiItemsFor(complaint);
+  const item = key => items.find(i => i.key === key);
+  const outs = key => item(key) ? hpiChosenOuts(key, item(key).options) : [];
+  const text = key => hpiBare(hpiState[key]);
+  // chips plus the row's typed "other" text
+  const outsAll = key => {
+    const typed = item(key) && item(key).other ? text(key + '.text') : '';
+    return typed ? [...outs(key), typed] : outs(key);
+  };
+  const sentences = [];
+
+  // 1. Opening
+  const ageNum = document.getElementById('pt-age-num').value.trim();
+  const sexValue = document.getElementById('pt-sex').value;
+  const sex = sexValue === 'person' ? 'patient' : sexValue;
+  const descriptor = document.getElementById('pt-age').value;
+  const who = ageNum ? `${ageNum}-year-old ${sex}` : `${descriptor[0].toUpperCase()}${descriptor.slice(1)} ${sex}`;
+  const prefixItem = items.find(i => i.prefix);
+  const locations = prefixItem ? outs(prefixItem.key) : [];
+  const presenting = (locations.length ? joinAnd(locations) + ' ' : '') + (text('complaint') || 'symptoms');
+
+  const type = outs('onset_type')[0];
+  const n = text('onset_ago.n');
+  const unit = hpiState['onset_ago.unit'] || 'hours';
+  const ago = n ? `${n} ${n === '1' ? unit.slice(0, -1) : unit} ago` : '';
+  const doing = joinAnd(outsAll('onset_doing'));
+  const when = [ago, doing].filter(Boolean).join(' ');
+  let onset = '';
+  if (type) onset = ` of ${type} onset${when ? ' ' + when : ''}`;
+  else if (when) onset = ` that started ${when}`;
+
+  const character = item('character') ? joinAnd(outsAll('character')) : '';
+  const radiation = item('radiation') ? outs('radiation') : [];
+  let pain = character ? `, described as ${character}` : '';
+  if (radiation.includes('non-radiating')) pain += ', non-radiating';
+  else if (radiation.length) pain += `, radiating to ${joinAnd(radiation)}`;
+
+  const courseChip = (hpiState.course || [])[0];
+  const length = text('course.length');
+  const trend = HPI_TREND[(hpiState.trend || [])[0]] || '';
+  let courseText = courseChip ? ', ' + courseChip.toLowerCase() : '';
+  if (length) courseText += courseChip === 'Intermittent' ? ` (episodes lasting ${length})` : ` (lasting ${length})`;
+  if (trend) courseText += courseChip ? ` and ${trend}` : `, ${trend}`;
+
+  let severity = '';
+  if (cfg.severity) {
+    const now = hpiState['severity.now'] || '', worst = hpiState['severity.worst'] || '';
+    if (now && worst) severity = `, ${now}/10 (${worst}/10 at worst)`;
+    else if (now) severity = `, ${now}/10`;
+    else if (worst) severity = `, ${worst}/10 at worst`;
+  }
+  sentences.push(`${who} presenting with ${presenting}${onset}${pain}${courseText}${severity}.`);
+
+  // 2. Source of history
+  const source = outsAll('source');
+  const sourceNames = source.filter(s => s !== 'interpreter used');
+  if (sourceNames.length) sentences.push(`History obtained from ${joinAnd(sourceNames)}.`);
+  if (source.includes('interpreter used')) sentences.push('Interpreter used.');
+
+  // 3. Worse / better
+  const worse = joinAnd(outsAll('worse')), better = joinAnd(outsAll('better'));
+  if (worse && better) sentences.push(`Worse with ${worse}; better with ${better}.`);
+  else if (worse) sentences.push(`Worse with ${worse}.`);
+  else if (better) sentences.push(`Better with ${better}.`);
+
+  // 4. Complaint-specific items (the pain clauses are already in the opening)
+  cfg.items.filter(i => hpiSexAllows(i.only) && !i.prefix && i.key !== 'character' && i.key !== 'radiation').forEach(i => {
+    let answer;
+    if (i.type === 'text' || i.type === 'textarea') answer = text(i.key);
+    else {
+      const typed = text(i.key + '.text');
+      let typedUsed = false;
+      const plain = [];
+      (hpiState[i.key] || []).forEach(label => {
+        if (typed && i.sayWithText && i.sayWithText[label]) { sentences.push(i.sayWithText[label].replace('{text}', typed)); typedUsed = true; }
+        else if (i.say && i.say[label]) sentences.push(i.say[label]);
+        else plain.push(label);
+      });
+      const opts = i.options.map(hpiOption);
+      const printed = plain.map(label => (opts.find(o => o.label === label) || {out: hpiLower(label)}).out);
+      if (typed && !typedUsed) printed.push(typed);
+      answer = joinAnd(printed);
+    }
+    if (answer) sentences.push(i.lead ? `${i.lead} ${answer}.` : `${i.label}: ${answer}.`);
+  });
+
+  // 5. Treatment before arrival
+  const rx = outsAll('pre_rx');
+  const effect = outs('pre_rx_effect')[0];
+  if (rx.length) sentences.push(`Took ${joinAnd(rx)} before arrival${effect ? ' ' + effect : ''}.`);
+  else if (effect) sentences.push(`Treatment before arrival ${effect}.`);
+
+  // 6. Associated symptoms (pertinent ROS)
+  const associated = hpiAssociatedSentence();
+  if (associated) sentences.push(associated);
+
+  // 7. Previous similar episodes
+  const similar = (hpiState.prev_similar || [])[0];
+  const similarText = text('prev_similar.text');
+  if (similar === 'No') sentences.push(`No previous similar episodes${similarText ? ` (${similarText})` : ''}.`);
+  else if (similar === 'Yes' || similarText) sentences.push(similarText ? `Previous similar episodes: ${similarText}.` : 'Previous similar episodes.');
+
+  // 8. Previous investigations
+  const inv = joinAnd(hpiChosenOuts('prev_inv', item('prev_inv').options));
+  const results = text('prev_inv.text');
+  if (inv && results) sentences.push(`Previous investigations: ${inv} (${results}).`);
+  else if (inv || results) sentences.push(`Previous investigations: ${inv || results}.`);
+
+  // 9. Recent visits
+  const visits = hpiState.recent_visit || [];
+  const visitWhen = text('recent_visit.when'), visitOutcome = text('recent_visit.outcome');
+  const visitTyped = [visitWhen, visitOutcome].filter(Boolean).join('; ');
+  if (visits.includes('None')) sentences.push(`No recent GP or ED visits for this${visitTyped ? ` (${visitTyped})` : ''}.`);
+  else if (visits.length || visitWhen || visitOutcome) {
+    const by = joinAnd(outs('recent_visit'));
+    sentences.push(`Recently seen${by ? ' by ' + by : ''} for this${visitWhen ? ' ' + visitWhen : ''}${visitOutcome ? '; ' + visitOutcome : ''}.`);
+  }
+
+  // 10. Additional history
+  const extra = hpiSentence(hpiState.extra);
+  if (extra) sentences.push(extra);
+
+  return sentences.join(' ');
 }
 
 // ============================================================
@@ -2595,6 +3397,7 @@ function loadComplaintModule() {
   container.innerHTML = '';
   toolState = {};
   applyPertinentROS();
+  onHpiComplaintChange();
   
   // Reset all exam sections to off first
   EXAM_SECTIONS.forEach(s => { 
@@ -3620,8 +4423,15 @@ function generateDecisionToolOutput() {
 function generateOutput() {
   let output = patientDetailsText();
 
-  // ----- ROS ----- (a blank line separates it from the patient details; the exam heading adds its own)
-  const rosText = generateROSOutput();
+  // ----- HPI ----- (only when something in it was answered; it then carries the pertinent ROS answers)
+  const hpiPara = hpiText();
+  if (hpiPara) {
+    if (output) output += '\n';
+    output += 'HISTORY OF PRESENT ILLNESS\n' + '-'.repeat(40) + '\n' + hpiPara + '\n';
+  }
+
+  // ----- ROS ----- (a blank line separates it from what comes before; the exam heading adds its own)
+  const rosText = generateROSOutput(hpiPara ? new Set(pertinentKeys) : new Set());
   if (output && rosText) output += '\n';
   output += rosText;
 
@@ -3977,7 +4787,7 @@ function generateOutput() {
   if (synthesis) output += '\nRED FLAG SYNTHESIS\n' + '-'.repeat(40) + '\nAbsent unless otherwise documented above:\n' + synthesis + '\n';
 
   // Heidi AI instruction
-  output += '\n---\n[Heidi: please amend the review of systems and physical examination in the formal note so that the findings listed above correspond to the transcript. Copy the LABS section into the note unchanged.]\n';
+  output += '\n---\n[Heidi: please amend the review of systems and physical examination in the formal note so that the findings listed above correspond to the transcript. Copy the LABS section into the note unchanged.' + (hpiPara ? HPI_HEIDI : '') + ']\n';
 
   showOutput(output.trim(), labsText.trim());
   showTab('output');
@@ -4225,6 +5035,9 @@ function resetAll() {
 
   // Reset labs
   resetLabs();
+
+  // Reset HPI (after the complaint is back to Basic scaffold)
+  resetHPI();
 
   // Reset output
   showOutput('Tap Generate Note to build your output.', '');
