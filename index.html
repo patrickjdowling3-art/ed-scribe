@@ -70,6 +70,108 @@
   }
   .tab-bar::-webkit-scrollbar { display: none; }
 
+  /* Patient tabs: one per open patient, labelled with the last name */
+  .ptab-bar {
+    display: flex;
+    align-items: stretch;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ptab-bar::-webkit-scrollbar { display: none; }
+  .ptab, .ptab-add, .ptab-clear {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--text2);
+    font-family: var(--font-ui);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .ptab {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 200px;
+    padding: 8px 6px 8px 12px;
+    font-size: 14px;
+  }
+  .ptab-label { overflow: hidden; text-overflow: ellipsis; }
+  .ptab.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+    background: var(--surface);
+  }
+  .ptab-close {
+    color: var(--text3);
+    font-size: 16px;
+    line-height: 1;
+    padding: 2px 4px;
+    border-radius: 4px;
+  }
+  .ptab-close:hover { color: var(--red); }
+  .ptab-add {
+    flex: none;
+    padding: 6px 14px;
+    font-size: 20px;
+    color: var(--accent);
+  }
+  .ptab-clear {
+    flex: none;
+    margin-left: auto;
+    padding: 8px 12px;
+    font-size: 12px;
+    color: var(--text3);
+  }
+
+  .ptab-lock {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: rgba(13, 17, 23, 0.92);
+  }
+  .ptab-lock[hidden] { display: none; }
+  .ptab-lock-box {
+    max-width: 360px;
+    padding: 20px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    text-align: center;
+  }
+  .ptab-lock-box p { margin-bottom: 14px; color: var(--text); font-size: 16px; }
+
+  .ptab-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 12px 12px 0;
+    padding: 10px 12px;
+    border: 1px solid var(--orange);
+    border-radius: var(--radius);
+    background: rgba(240, 136, 62, 0.12);
+    color: var(--text);
+    font-size: 14px;
+  }
+  .ptab-banner[hidden] { display: none; }
+  .ptab-banner.ptab-nosave { border-color: var(--red); background: rgba(248, 81, 73, 0.12); }
+  .ptab-banner-text { flex: 1; }
+  .ptab-banner-x {
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text2);
+    padding: 4px 10px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+
   .tab {
     flex: 1;
     min-width: 70px;
@@ -796,12 +898,17 @@
   <span>Connolly ED</span>
 </header>
 
+<div class="ptab-bar" id="ptab-bar"></div>
+
 <div class="tab-bar">
   <button class="tab active" onclick="showTab('exam')">Assessment</button>
   <button class="tab" onclick="showTab('pocus')">POCUS</button>
   <button class="tab" onclick="showTab('labs')">Labs</button>
   <button class="tab" onclick="showTab('output')">Output</button>
 </div>
+
+<div class="ptab-banner" id="ptab-banner" hidden><span class="ptab-banner-text">Restored after an app update — check the entries before using this note.</span><button type="button" class="ptab-banner-x" onclick="ptDismissBanner()">Got it</button></div>
+<div class="ptab-banner ptab-nosave" id="ptab-nosave" hidden><span class="ptab-banner-text">Patients can’t be saved in this browser — they will be lost on refresh or when the browser closes.</span></div>
 
 <!-- ======================== ROS PANEL ======================== -->
 
@@ -858,6 +965,7 @@
           <option value="abdo_pain">Abdominal Pain</option>
           <option value="back_pain">Back Pain</option>
           <option value="syncope">Syncope / Loss of Consciousness</option>
+          <option value="dizziness">Dizziness / Vertigo</option>
           <option value="headache">Headache</option>
           <option value="ams">Altered Mental Status</option>
           <option value="trauma">Trauma</option>
@@ -871,6 +979,7 @@
           <option value="rash">Rash</option>
           <option value="abscess">Abscess / Skin Infection</option>
           <option value="gi_bleed">GI Bleeding</option>
+          <option value="rectal_pain">Haemorrhoids / Rectal Pain</option>
           <option value="urti">Cold / Flu / URTI</option>
           <option value="nvd">Nausea / Vomiting / Diarrhoea</option>
           <option value="joint_pain">Joint Pain / Arthritis</option>
@@ -1220,6 +1329,13 @@
   <button class="btn btn-secondary" onclick="resetAll()">Reset All Fields</button>
 </div>
 
+<div class="ptab-lock" id="ptab-lock" hidden>
+  <div class="ptab-lock-box">
+    <p>ED Scribe is open in another browser tab.</p>
+    <button type="button" class="btn btn-primary" onclick="location.reload()">Use here instead</button>
+  </div>
+</div>
+
 <div class="toast" id="toast">Copied to clipboard</div>
 
 <script>
@@ -1269,7 +1385,7 @@ const ROS_SYSTEMS = {
   },
   ent: {
     label: 'ENT',
-    findings: ['sore throat','nasal congestion','rhinorrhoea','ear pain','hearing loss','tinnitus','epistaxis','hoarseness','dysphagia','odynophagia','mouth sores','dental pain','facial pain or pressure','throat tightness']
+    findings: ['sore throat','nasal congestion','rhinorrhoea','ear pain','hearing loss','tinnitus','epistaxis','hoarseness','dysphagia','odynophagia','mouth sores','dental pain','facial pain or pressure','throat tightness','ear fullness']
   },
   cardiovascular: {
     label: 'Cardiovascular',
@@ -1318,7 +1434,7 @@ const ROS_SYSTEMS = {
   gi: {
     label: 'Gastrointestinal',
     order: ['abdominal pain','nausea','vomiting','diarrhoea','constipation','abdominal bloating','dysphagia','heartburn or reflux','rectal bleeding','change in bowel habit','loss of appetite'],
-    findings: ['nausea','constipation','abdominal bloating','dysphagia','heartburn or reflux','loss of appetite','faecal incontinence','unable to tolerate oral fluids','haematemesis or coffee-ground vomiting','melaena or black stools'],
+    findings: ['nausea','constipation','abdominal bloating','dysphagia','heartburn or reflux','loss of appetite','faecal incontinence','unable to tolerate oral fluids','haematemesis or coffee-ground vomiting','melaena or black stools','painful defecation','perianal swelling or lump','anal itching'],
     detailedFindings: {
       'abdominal pain': {
         type: 'mixed',
@@ -1622,6 +1738,20 @@ const COMPLAINT_ROS = {
     constitutional: ['unintentional weight loss','fatigue'],
     skin: ['jaundice or icterus'],
     heme: ['easy bruising','fatigue or pallor']
+  }),
+  dizziness: rosGroup({
+    neuro: ['headache','limb weakness','numbness or paraesthesia','speech difficulty','facial droop','gait instability'],
+    eyes: ['double vision'],
+    ent: ['hearing loss','tinnitus','ear fullness','ear pain'],
+    gi: ['nausea','vomiting'],
+    cardiovascular: ['palpitations','chest pain','syncope or near-syncope'],
+    msk: ['neck pain']
+  }),
+  rectal_pain: rosGroup({
+    gi: ['rectal bleeding','painful defecation','constipation','diarrhoea','change in bowel habit','perianal swelling or lump','anal itching','abdominal pain'],
+    constitutional: ['fever','unintentional weight loss'],
+    gu: ['difficulty voiding'],
+    heme: ['fatigue or pallor']
   })
 };
 
@@ -1638,6 +1768,663 @@ let examDirty = false;
 const examFindings = {};
 
 // ============================================================
+// PATIENT TABS
+// ============================================================
+// A patient is a snapshot of the four panels: their HTML, every form control's value, and the per-patient JS globals.
+// Switching patients saves the current snapshot and applies the chosen one.
+
+const PT_PANELS = ['exam', 'pocus', 'labs', 'output'];
+// The app's own code, so an update that changes only code (not the start-up screen) is still recognised as an update
+const PT_SCRIPT_TEXT = document.currentScript ? document.currentScript.textContent : '';
+
+// Empties a const object and fills it with v (already a fresh copy), so every function holding the object sees the new values
+function ptRefill(obj, v) {
+  Object.keys(obj).forEach(k => { delete obj[k]; });
+  Object.assign(obj, v || {});
+}
+
+// JSON that keeps Sets (decision-tool criteria are held in one)
+function ptToJSON(value) { return JSON.stringify(value, (k, v) => v instanceof Set ? { __ptSet: [...v] } : v); }
+function ptFromJSON(text) {
+  return JSON.parse(text, (k, v) => v && typeof v === 'object' && Array.isArray(v.__ptSet) && Object.keys(v).length === 1 ? new Set(v.__ptSet) : v);
+}
+
+// Every global that holds patient data: [read, write]
+const PT_STATE = {
+  rosState: [() => rosState, v => ptRefill(rosState, v)],
+  rosDetailState: [() => rosDetailState, v => ptRefill(rosDetailState, v)],
+  pertinentKeys: [() => pertinentKeys, v => { pertinentKeys = v || []; }],
+  rosClosingEnabled: [() => rosClosingEnabled, v => { rosClosingEnabled = !!v; }],
+  examFindings: [() => examFindings, v => ptRefill(examFindings, v)],
+  examSectionEnabled: [() => examSectionEnabled, v => ptRefill(examSectionEnabled, v)],
+  examJoints: [() => examJoints, v => ptRefill(examJoints, v)],
+  examDirty: [() => examDirty, v => { examDirty = !!v; }],
+  synthesisEnabled: [() => synthesisEnabled, v => { synthesisEnabled = !!v; }],
+  pocusEnabled: [() => pocusEnabled, v => { pocusEnabled = !!v; }],
+  labState: [() => labState, v => ptRefill(labState, v)],
+  nextGasId: [() => nextGasId, v => { nextGasId = v || 1; }],
+  toolState: [() => toolState, v => { toolState = v || {}; }],
+  abscessState: [() => abscessState, v => { abscessState = v || {}; }],
+  hpiState: [() => hpiState, v => { hpiState = v || {}; }],
+  hpiLastComplaint: [() => hpiLastComplaint, v => { hpiLastComplaint = v || 'none'; }],
+  hpiComplaintEdited: [() => hpiComplaintEdited, v => { hpiComplaintEdited = !!v; }],
+  examData: [() => window.examData || {}, v => { window.examData = v || {}; }]
+};
+
+function ptStateGet() {
+  const out = {};
+  Object.entries(PT_STATE).forEach(([k, [get]]) => { out[k] = get(); });
+  return JSON.parse(ptToJSON(out));   // plain data: Sets are kept as {__ptSet: [...]}
+}
+
+function ptStateSet(obj) {
+  const copy = ptFromJSON(JSON.stringify(obj || {}));
+  Object.entries(PT_STATE).forEach(([k, [, set]]) => { if (k in copy) set(copy[k]); });
+}
+
+function ptControls(panel) { return [...panel.querySelectorAll('input, select, textarea')]; }
+
+function ptReadControl(el) {
+  if (el.tagName === 'SELECT') return { s: [...el.options].filter(o => o.selected).map(o => o.index) };
+  if (el.type === 'checkbox' || el.type === 'radio') return { c: el.checked };
+  return { v: el.value };
+}
+
+function ptWriteControl(el, val) {
+  if (!val) return;
+  if ('s' in val && el.tagName === 'SELECT') [...el.options].forEach(o => { o.selected = val.s.includes(o.index); });
+  else if ('c' in val) el.checked = val.c;
+  else if ('v' in val && el.tagName !== 'SELECT') el.value = val.v;
+}
+
+function ptActiveSubTab() {
+  const p = document.querySelector('.panel.active');
+  return p ? p.id.replace('panel-', '') : 'exam';
+}
+
+function ptCollect() {
+  const snap = { panels: {}, values: {}, state: ptStateGet(), subTab: ptActiveSubTab(), scrollY: window.scrollY || 0 };
+  PT_PANELS.forEach(key => {
+    const panel = document.getElementById('panel-' + key);
+    snap.panels[key] = panel.innerHTML;
+    snap.values[key] = ptControls(panel).map(ptReadControl);
+  });
+  return snap;
+}
+
+function ptApply(snap) {
+  ptStateSet(snap.state);
+  PT_PANELS.forEach(key => {
+    const panel = document.getElementById('panel-' + key);
+    panel.innerHTML = snap.panels[key];
+    const vals = snap.values[key] || [];
+    ptControls(panel).forEach((el, i) => ptWriteControl(el, vals[i]));
+  });
+  showTab(snap.subTab || 'exam');
+  window.scrollTo(0, snap.scrollY || 0);
+}
+
+// FNV-1a, 32-bit, as 8 hex digits
+function ptHash(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+// Fingerprint of the panel layout; the DOB year list changes every 1 January, so it is left out
+function ptFingerprint(snap) {
+  const exam = snap.panels.exam.replace(/(<select id="pt-dob-year"[^>]*>)[\s\S]*?(<\/select>)/, '$1$2');
+  return ptHash([exam, snap.panels.pocus, snap.panels.labs, snap.panels.output, PT_SCRIPT_TEXT].join('\u0000'));
+}
+
+// What was entered for the patient. Leaves out the sub-tab, the scroll position, expanded sections and the Output panel:
+// the note is built from the entries, so generating it again is not a change
+// Whether a section is expanded is only how it is being looked at
+function ptViewless(html) {
+  return html.replace(/class="([^"]*)"/g, (m, c) => `class="${c.split(" ").filter(x => x !== "open").join(" ")}"`);
+}
+
+function ptContentHash(snap) {
+  const { output, ...rest } = snap.panels;
+  const panels = {};
+  Object.keys(rest).forEach(k => { panels[k] = ptViewless(rest[k]); });
+  const { output: outVals, ...values } = snap.values;
+  return ptHash(JSON.stringify([panels, values, snap.state]));
+}
+
+let ptTemplate = null;   // the untouched app at start-up: every new patient starts from this
+let ptLayout = '';
+
+function ptCaptureTemplate() {
+  ptTemplate = ptCollect();
+  ptLayout = ptFingerprint(ptTemplate);
+}
+
+// ---------- Patients in memory and the patient bar ----------
+const PT_MAX = 15;
+const PT_SURNAME_PREFIXES = ['o', 'ó', "o'", 'o’', "ó'", 'ó’', 'mac', 'mc', 'mag', 'nic', 'ní', 'ni', 'uí', 'ui', 'mhic', 'bean',
+  'giolla', 'an', 'de', 'du', 'di', 'da', 'van', 'von', 'der', 'den', 'le', 'la', 'st', 'st.'];
+
+let ptPatients = [];     // {id, createdAt, changedAt, layout, hash, name, snap}, oldest first
+let ptActiveId = null;
+
+function ptNow() { return Date.now(); }
+
+function ptNewId() { return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+
+function ptNewRecord() {
+  const snap = JSON.parse(JSON.stringify(ptTemplate));
+  const now = ptNow();
+  return { id: ptNewId(), createdAt: now, changedAt: now, layout: ptLayout, hash: ptContentHash(snap), name: '', snap };
+}
+
+function ptActive() { return ptPatients.find(p => p.id === ptActiveId) || null; }
+
+// Prefixes that may also start the whole name (a surname typed on its own, e.g. "Ó Súilleabháin"); the others
+// (Di, Van, De…) are also first names, so a first word is never taken as one of them
+const PT_LEADING_PREFIXES = ['o', "o'", 'ó', "ó'", 'ní', 'ni', 'mac', 'mc', 'mag', 'nic', 'uí', 'ui', 'mhic'];
+
+// Only for comparing names: case, how a fada was typed, and which apostrophe was used don't matter
+function ptNameKey(s) { return String(s).normalize('NFC').toLowerCase().replace(/[’‘ʼ´`]/g, "'"); }
+
+function ptWords(name) { return String(name || '').normalize('NFC').replace(/\s+/g, ' ').trim(); }
+
+// "Jo Bloggs" -> "Bloggs"; "Bloggs, Jo" -> "Bloggs"; "Seán Ó Súilleabháin" -> "Ó Súilleabháin"; blank -> "New patient"
+function ptLastName(name) {
+  const clean = ptWords(name);
+  if (!clean) return 'New patient';
+  if (clean.includes(',')) return clean.split(',')[0].trim() || 'New patient';
+  const words = clean.split(' ');
+  let start = words.length - 1;
+  while (start > 0 && PT_SURNAME_PREFIXES.includes(ptNameKey(words[start - 1])) &&
+         (start > 1 || PT_LEADING_PREFIXES.includes(ptNameKey(words[0])))) start--;
+  return words.slice(start).join(' ');
+}
+
+// First letter of the first name, upper-cased, or '' when only a surname was typed
+function ptFirstInitial(name) {
+  const first = ptFirstName(name);
+  return first ? [...first][0].toUpperCase() : '';
+}
+
+// The first name ("Jo" from "Jo Bloggs" or "Bloggs, Jo"), or '' when only a surname was typed
+function ptFirstName(name) {
+  const clean = ptWords(name);
+  let first = '';
+  if (clean.includes(',')) first = clean.split(',').slice(1).join(',').trim().split(' ')[0] || '';
+  else {
+    const last = ptLastName(clean).split(' ').length;
+    const words = clean.split(' ');
+    if (words.length > last) first = words[0];
+  }
+  return first;
+}
+
+function ptNameOf(rec) {
+  return rec.id === ptActiveId ? document.getElementById('pt-name').value : (rec.name || '');
+}
+
+// {id: label}; patients sharing a last name get their first initial added
+function ptLabels() {
+  const base = {};
+  ptPatients.forEach(p => { base[p.id] = ptLastName(ptNameOf(p)); });
+  const counts = {};
+  ptPatients.forEach(p => { if (ptWords(ptNameOf(p))) { const k = ptNameKey(base[p.id]); counts[k] = (counts[k] || 0) + 1; } });
+  const out = {};
+  ptPatients.forEach(p => {
+    const initial = ptFirstInitial(ptNameOf(p));
+    out[p.id] = counts[ptNameKey(base[p.id])] > 1 && initial ? base[p.id] + ' ' + initial : base[p.id];
+  });
+  // Same surname and same initial (John and James Murphy): use the whole first name
+  const again = {};
+  Object.values(out).forEach(l => { again[ptNameKey(l)] = (again[ptNameKey(l)] || 0) + 1; });
+  ptPatients.forEach(p => {
+    const first = ptFirstName(ptNameOf(p));
+    if (again[ptNameKey(out[p.id])] > 1 && first && out[p.id] !== base[p.id]) out[p.id] = base[p.id] + ' ' + first;
+  });
+  return out;
+}
+
+function renderPatientBar() {
+  const bar = document.getElementById('ptab-bar');
+  if (!bar) return;
+  const labels = ptLabels();
+  bar.textContent = '';
+  ptPatients.forEach(p => {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'ptab' + (p.id === ptActiveId ? ' active' : '');
+    tab.dataset.id = p.id;
+    tab.title = ptWords(ptNameOf(p));
+    const label = document.createElement('span');
+    label.className = 'ptab-label';
+    label.textContent = labels[p.id];
+    const close = document.createElement('span');
+    close.className = 'ptab-close';
+    close.textContent = '×';
+    close.title = 'Close';
+    close.addEventListener('click', e => { e.stopPropagation(); ptClose(p.id); });
+    tab.append(label, close);
+    tab.addEventListener('click', () => ptSwitch(p.id));
+    bar.appendChild(tab);
+  });
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'ptab-add';
+  add.textContent = '+';
+  add.title = 'Add patient';
+  add.addEventListener('click', () => ptAdd());
+  const clear = document.createElement('button');
+  clear.type = 'button';
+  clear.className = 'ptab-clear';
+  clear.textContent = 'Clear all';
+  clear.addEventListener('click', () => ptClearAll());
+  bar.append(add, clear);
+  // Bring the active tab into view by scrolling the bar sideways only (the page keeps its scroll position)
+  const active = bar.querySelector('.ptab.active');
+  if (active) {
+    if (active.offsetLeft < bar.scrollLeft) bar.scrollLeft = active.offsetLeft;
+    else if (active.offsetLeft + active.offsetWidth > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = active.offsetLeft + active.offsetWidth - bar.clientWidth;
+  }
+}
+
+// Saves the screen into the active patient; the clock restarts only if what was entered changed
+function ptStoreCurrent() {
+  const rec = ptActive();
+  if (!rec) return null;
+  const snap = ptCollect();
+  const hash = ptContentHash(snap);
+  if (hash !== rec.hash) {
+    rec.hash = hash;
+    rec.changedAt = ptNow();
+    if (rec.updated) { rec.updated = false; ptShowBanner(); }
+  }
+  rec.snap = snap;
+  rec.name = document.getElementById('pt-name').value;
+  return rec;
+}
+
+function ptActivate(rec) {
+  ptActiveId = rec.id;
+  if (rec.layout === ptLayout) {
+    ptApply(rec.snap);
+    ptLastRestore = 'exact';
+  } else {
+    // Saved by an older version of the app: rebuild on this layout and flag it for checking
+    try {
+      ptApplyAcrossUpdate(rec.snap);
+      ptLastRestore = 'update';
+      rec.updated = true;
+    } catch (e) {
+      // Couldn't be rebuilt: start this patient blank rather than break the app
+      ptApply(ptTemplate);
+      ptLastRestore = 'failed';
+      rec.updated = 'failed';
+    }
+    rec.snap = ptCollect();
+    rec.hash = ptContentHash(rec.snap);
+    rec.layout = ptLayout;
+    ptPersist([rec]);
+  }
+  renderPatientBar();
+  ptShowBanner();
+}
+
+function ptAdd() {
+  if (ptPatients.length >= PT_MAX) { showToast('15 patients open — close one first'); return null; }
+  const prev = ptStoreCurrent();
+  const rec = ptNewRecord();
+  ptPatients.push(rec);
+  ptActivate(rec);
+  clearTimeout(ptSaveTimer);
+  ptPersist([prev, rec]);
+  return rec;
+}
+
+function ptSwitch(id) {
+  const rec = ptPatients.find(p => p.id === id);
+  if (!rec || id === ptActiveId) return;
+  const prev = ptStoreCurrent();
+  ptActivate(rec);
+  clearTimeout(ptSaveTimer);
+  ptPersist([prev]);
+}
+
+function ptClose(id) {
+  const idx = ptPatients.findIndex(p => p.id === id);
+  if (idx < 0) return false;
+  if (!confirm(`Close ${ptLabels()[id]}? Their entries will be deleted from this computer.`)) return false;
+  const wasActive = id === ptActiveId;
+  if (!wasActive) ptStoreCurrent();
+  ptPatients.splice(idx, 1);
+  if (!ptPatients.length) { const rec = ptNewRecord(); ptPatients.push(rec); ptActivate(rec); }
+  else if (wasActive) ptActivate(ptPatients[idx] || ptPatients[idx - 1]);
+  else renderPatientBar();
+  clearTimeout(ptSaveTimer);
+  ptDbDelete(id);
+  ptPersist([ptActive()]);
+  return true;
+}
+
+function ptClearAll() {
+  if (!confirm("Clear all patients? Every patient's entries will be deleted from this computer.")) return false;
+  const rec = ptNewRecord();
+  ptPatients = [rec];
+  ptActivate(rec);
+  clearTimeout(ptSaveTimer);
+  ptDbClear();
+  ptPersist([rec]);
+  return true;
+}
+
+// The page as loaded becomes the first patient
+function ptStartFresh() {
+  const rec = ptNewRecord();
+  ptPatients = [rec];
+  ptActiveId = rec.id;
+  renderPatientBar();
+}
+
+document.addEventListener('input', e => { if (e.target && e.target.id === 'pt-name') renderPatientBar(); });
+
+// ---------- Saving: IndexedDB, start-up restore, 14-hour expiry ----------
+const PT_TTL = 14 * 3600 * 1000;
+const PT_DB_NAME = 'ed-scribe-patients';
+
+let ptDb = null;                       // open IDBDatabase, or null while closed / unavailable
+let ptLastWrite = Promise.resolve();   // settles when the latest write has finished
+let ptSaveTimer = null;
+
+// Opens the database; gives up after 3 s so a browser without storage still starts (patients then live in memory only)
+function ptDbOpen() {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (fn, v) => { if (!settled) { settled = true; clearTimeout(timer); fn(v); } };
+    const timer = setTimeout(() => finish(reject, new Error('IndexedDB did not open')), 3000);
+    let req;
+    try { req = indexedDB.open(PT_DB_NAME, 1); } catch (e) { finish(reject, e); return; }
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('patients')) db.createObjectStore('patients', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+    };
+    req.onsuccess = () => { if (settled) req.result.close(); else finish(resolve, req.result); };
+    req.onerror = () => finish(reject, req.error);
+  });
+}
+
+// Runs work(tx) in one transaction; resolves with the request's result once the transaction completes
+function ptTx(stores, mode, work) {
+  if (!ptDb) return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    let tx, out;
+    try { tx = ptDb.transaction(stores, mode); out = work(tx); } catch (e) { reject(e); return; }
+    tx.oncomplete = () => resolve(out && typeof out === 'object' && 'result' in out ? out.result : out);
+    tx.onabort = tx.onerror = () => reject(tx.error);
+  });
+}
+
+// Every write: a failure that isn't this copy losing ownership means patients aren't being saved, so say so
+function ptWrite(promise) {
+  ptLastWrite = promise.then(() => { if (ptDb) ptSaveProblem(false); }, () => { if (!ptLocked) ptSaveProblem(true); });
+  return ptLastWrite;
+}
+
+function ptSaveProblem(on) {
+  const el = document.getElementById('ptab-nosave');
+  if (el) el.hidden = !on;
+}
+
+// Only one copy of the app may save. Each copy claims ownership at start-up; a copy that sees another claim locks.
+const ptToken = Math.random().toString(36).slice(2) + Date.now().toString(36);
+let ptLocked = false;
+let ptChannel = null;
+
+function ptLock() {
+  ptLocked = true;
+  clearTimeout(ptSaveTimer);
+  ptSaveTimer = null;
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  const lock = document.getElementById('ptab-lock');
+  if (lock) lock.hidden = false;
+}
+
+// A write that first checks, in the same transaction, that this copy still owns the data; if not, it locks instead
+let ptGuardsPending = 0;   // guarded writes still waiting on their ownership check
+
+function ptGuarded(work) {
+  if (ptLocked) return ptIdle();
+  ptGuardsPending++;
+  const p = ptTx(['patients', 'meta'], 'readwrite', tx => {
+    const meta = tx.objectStore('meta');
+    const req = meta.get('owner');
+    req.onsuccess = () => {
+      if (req.result !== ptToken) { ptLock(); tx.abort(); return; }
+      work(tx.objectStore('patients'), meta);
+    };
+  });
+  p.then(() => { ptGuardsPending--; }, () => { ptGuardsPending--; });
+  return ptWrite(p);
+}
+
+// Leaving the page (refresh, close, navigate): a guarded write can't finish once the page is torn down, so an
+// edit not yet saved is written straight away. Only a copy with an unsaved edit does this; a stale copy has none.
+function ptFlushOnUnload() {
+  if (ptLocked || !ptDb || !ptActiveId || (!ptSaveTimer && !ptGuardsPending)) return;
+  clearTimeout(ptSaveTimer);
+  ptSaveTimer = null;
+  const rec = ptStoreCurrent();
+  try {
+    const tx = ptDb.transaction(['patients', 'meta'], 'readwrite');
+    tx.objectStore('patients').put(rec);
+    tx.objectStore('meta').put(ptActiveId, 'activeId');
+    if (tx.commit) tx.commit();
+  } catch (e) { /* nothing more can be done while the page unloads */ }
+}
+function ptIdle() { return ptLastWrite; }
+
+function ptDbGetAll() { return ptTx('patients', 'readonly', tx => tx.objectStore('patients').getAll()).then(r => r || []); }
+function ptDbPut(rec) { return ptWrite(ptTx('patients', 'readwrite', tx => { tx.objectStore('patients').put(rec); })); }
+function ptDbDelete(id) { return ptGuarded(store => { store.delete(id); }); }
+function ptDbClear() { return ptGuarded(store => { store.clear(); }); }
+function ptMetaGet(key) { return ptTx('meta', 'readonly', tx => tx.objectStore('meta').get(key)); }
+function ptMetaSet(key, value) { return ptWrite(ptTx('meta', 'readwrite', tx => { tx.objectStore('meta').put(value, key); })); }
+
+// Writes these patients and which one is active, in one transaction
+function ptPersist(recs) {
+  return ptGuarded((store, meta) => {
+    recs.filter(Boolean).forEach(r => store.put(r));
+    meta.put(ptActiveId, 'activeId');
+  });
+}
+
+// Saves the active patient now, cancelling any pending debounced save
+function ptSaveNow() {
+  clearTimeout(ptSaveTimer);
+  ptSaveTimer = null;
+  return ptPersist([ptStoreCurrent()]);
+}
+
+function ptScheduleSave() {
+  if (ptLocked) return;
+  clearTimeout(ptSaveTimer);
+  ptSaveTimer = setTimeout(ptSaveNow, 500);
+}
+
+// Deletes patients unchanged for 14 hours; if the active one goes, a neighbour (or a blank patient) takes its place
+function ptExpire() {
+  ptStoreCurrent();
+  const cutoff = ptNow() - PT_TTL;
+  const dead = ptPatients.filter(p => p.changedAt < cutoff);
+  if (!dead.length) return ptIdle();
+  const activeIdx = ptPatients.findIndex(p => p.id === ptActiveId);
+  const activeDead = dead.some(p => p.id === ptActiveId);
+  ptPatients = ptPatients.filter(p => !dead.includes(p));
+  dead.forEach(p => ptDbDelete(p.id));
+  if (!ptPatients.length) ptPatients.push(ptNewRecord());
+  if (activeDead) ptActivate(ptPatients[Math.min(Math.max(activeIdx, 0), ptPatients.length - 1)]);
+  else renderPatientBar();
+  return ptPersist([ptActive()]);
+}
+
+// Start-up: open storage, drop expired patients, bring back the one that was active
+let ptExpireTimer = null;
+
+async function ptInit() {
+  ptExpireTimer = setInterval(ptExpire, 5 * 60 * 1000);   // first, so a failure below can't stop the 14-hour deletion
+  ptStartFresh();
+  try { ptDb = await ptDbOpen(); } catch (e) { ptDb = null; }
+  if (!ptDb) ptSaveProblem(true);
+  if (ptDb) {
+    await ptMetaSet('owner', ptToken);
+    if ('BroadcastChannel' in window) {
+      ptChannel = new BroadcastChannel(PT_DB_NAME);
+      // Lock only if the other copy really holds ownership: two copies opened together both claim, and the later write wins
+      ptChannel.onmessage = async e => {
+        if (!e.data || e.data.type !== 'claimed' || e.data.token === ptToken) return;
+        if ((await ptMetaGet('owner')) !== ptToken) ptLock();
+      };
+      ptChannel.postMessage({ type: 'claimed', token: ptToken });
+    }
+    const cutoff = ptNow() - PT_TTL;
+    const recs = (await ptDbGetAll()).sort((a, b) => a.createdAt - b.createdAt);
+    const live = recs.filter(r => r.changedAt >= cutoff);
+    recs.filter(r => r.changedAt < cutoff).forEach(r => ptDbDelete(r.id));
+    if (live.length) {
+      const activeId = await ptMetaGet('activeId');
+      ptPatients = live;
+      ptActivate(live.find(r => r.id === activeId) || live[0]);
+    }
+    await ptPersist([ptActive()]);
+  }
+}
+
+['input', 'change', 'click'].forEach(type => document.addEventListener(type, e => {
+  if (!ptActiveId || (e.target && e.target.closest && e.target.closest('#ptab-bar, #ptab-lock'))) return;
+  ptScheduleSave();
+}, true));
+window.addEventListener('pagehide', ptFlushOnUnload);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && ptActiveId) ptSaveNow(); });
+
+// ---------- Restoring a patient saved by an older version of the app ----------
+// The new layout is built fresh, the saved data is put back, the builders redraw from it, and then saved
+// values, classes and shown/hidden states are copied onto matching elements. Unmatched elements are dropped.
+let ptLastRestore = '';   // 'exact' or 'update': how the active patient was last brought back
+
+// Identifies "the same element" across two versions of the layout
+function ptElKey(el) {
+  if (el.id) return '#' + el.id;
+  const attrs = [...el.attributes].filter(a => a.name.startsWith('data-') || a.name === 'name')
+    .map(a => a.name + '=' + a.value).sort();
+  if (attrs.length) return el.tagName + '[' + attrs.join('&') + ']';
+  const onclick = el.getAttribute('onclick');
+  if (onclick) return el.tagName + '{' + onclick + '}' + (el.textContent || '').trim().slice(0, 80);
+  return null;
+}
+
+function ptIndexByKey(root) {
+  const map = new Map();
+  root.querySelectorAll('*').forEach(el => {
+    const k = ptElKey(el);
+    if (!k) return;
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(el);
+  });
+  return map;
+}
+
+// Copies values, state classes, display and id'd leaf text from the old panel (inert copy) onto the new one
+function ptCopyOver(oldRoot, newRoot, vals) {
+  const oldVals = new Map();
+  ptControls(oldRoot).forEach((el, i) => oldVals.set(el, vals[i]));
+  const oldClasses = new Set();
+  oldRoot.querySelectorAll('[class]').forEach(el => el.classList.forEach(c => oldClasses.add(c)));
+  const oldIdx = ptIndexByKey(oldRoot), newIdx = ptIndexByKey(newRoot);
+  oldIdx.forEach((olds, key) => {
+    const news = newIdx.get(key) || [];
+    olds.forEach((o, i) => {
+      const n = news[i];
+      if (!n || n.tagName !== o.tagName) return;
+      [...n.classList].forEach(c => { if (!o.classList.contains(c) && oldClasses.has(c)) n.classList.remove(c); });
+      o.classList.forEach(c => n.classList.add(c));
+      if (o.style.display !== n.style.display) n.style.display = o.style.display;
+      if (o.id && !o.children.length && !n.children.length && o.textContent !== n.textContent) n.textContent = o.textContent;
+      const v = oldVals.get(o);
+      if (!v) return;
+      if ('s' in v && n.tagName === 'SELECT') {
+        const wanted = v.s.map(idx => o.options[idx] && o.options[idx].value);
+        [...n.options].forEach(opt => { opt.selected = wanted.includes(opt.value); });
+      } else ptWriteControl(n, v);
+    });
+  });
+}
+
+// Adds keys the saved data lacks (e.g. an exam finding or tool the update added) at this version's defaults
+function ptFillMissing(target, fresh) {
+  Object.keys(fresh).forEach(k => {
+    const f = fresh[k];
+    if (!(k in target)) target[k] = f;
+    else if (f && typeof f === 'object' && !Array.isArray(f) && !(f instanceof Set) &&
+             target[k] && typeof target[k] === 'object' && !Array.isArray(target[k]) && !(target[k] instanceof Set)) ptFillMissing(target[k], f);
+  });
+}
+
+// After saved state is put back on a newer version: keep the new exam definitions, fill in what's new
+function ptKeepFresh(freshPlain) {
+  const fresh = ptFromJSON(JSON.stringify(freshPlain));
+  window.examData = Object.assign({}, window.examData, fresh.examData);
+  ptFillMissing(rosState, fresh.rosState);
+  ptFillMissing(rosDetailState, fresh.rosDetailState);
+  ptFillMissing(examFindings, fresh.examFindings);
+  ptFillMissing(examSectionEnabled, fresh.examSectionEnabled);
+  ptFillMissing(labState, fresh.labState);
+  ptFillMissing(toolState, fresh.toolState);
+}
+
+function ptApplyAcrossUpdate(snap) {
+  ptApply(ptTemplate);
+  const olds = {};
+  PT_PANELS.forEach(k => { const t = document.createElement('template'); t.innerHTML = snap.panels[k] || ''; olds[k] = t.content; });
+  const copyAll = () => PT_PANELS.forEach(k => ptCopyOver(olds[k], document.getElementById('panel-' + k), (snap.values || {})[k] || []));
+  copyAll();                      // details, sex, complaint and other fixed fields
+  const complaint = document.getElementById('complaint-select').value;
+  loadComplaintModule();          // builds this version's complaint module, pertinent ROS and HPI
+  const fresh = ptStateGet();     // this version's definitions and defaults
+  ptStateSet(snap.state);
+  ptKeepFresh(fresh);
+  renderPertinentROS(complaint, pertinentFor(complaint));
+  renderHPI();
+  buildLabsTab();
+  copyAll();                      // everything the builders just drew
+  ptStateSet(snap.state);
+  ptKeepFresh(fresh);
+  updateLabHints();
+  updateHpiDot();
+  showTab(snap.subTab || 'exam');
+  window.scrollTo(0, snap.scrollY || 0);
+}
+
+const PT_BANNER_UPDATED = 'Restored after an app update — check the entries before using this note.';
+const PT_BANNER_FAILED = 'This patient couldn’t be restored after an app update — please re-enter their details.';
+
+function ptShowBanner() {
+  const b = document.getElementById('ptab-banner');
+  const rec = ptActive();
+  if (!b) return;
+  b.hidden = !(rec && rec.updated);
+  if (rec && rec.updated) b.querySelector('.ptab-banner-text').textContent = rec.updated === 'failed' ? PT_BANNER_FAILED : PT_BANNER_UPDATED;
+}
+
+function ptDismissBanner() {
+  const rec = ptActive();
+  if (rec) { rec.updated = false; ptPersist([rec]); }
+  ptShowBanner();
+}
+
+// ============================================================
 // INIT
 // ============================================================
 window.addEventListener('DOMContentLoaded', () => {
@@ -1646,6 +2433,8 @@ window.addEventListener('DOMContentLoaded', () => {
   buildLabsTab();
   initDobSelects();
   resetHPI();
+  ptCaptureTemplate();
+  window.patientsReady = ptInit();
 });
 
 // ============================================================
@@ -2269,6 +3058,50 @@ const COMPLAINT_HPI = {
       yesNo('prev_bleed', 'Previous GI bleed', 'No previous GI bleed.', 'Previous GI bleed.')
     ]
   },
+  dizziness: {
+    noun: 'dizziness', severity: false,
+    doing: ['At rest=at rest', 'Standing up=on standing up', 'Turning head=on turning the head', 'Rolling in bed=on rolling over in bed', 'Exertion=during exertion'],
+    worse: ['Head movement', 'Standing up', 'Walking'],
+    better: ['Lying still', 'Keeping head still=keeping the head still', 'Closing eyes=closing the eyes'],
+    preRx: ['Prochlorperazine', 'Cyclizine', 'Betahistine'],
+    inv: ['Audiology', 'Holter'],
+    items: [
+      {key:'dizzy_type', label:'Type', type:'multi', early:true, lead:'Describes',
+        options:['Spinning=a spinning sensation (vertigo)', 'Lightheaded=lightheadedness', 'Unsteady=unsteadiness']},
+      {key:'dizzy_pattern', label:'Pattern', type:'single', early:true,
+        options:['Triggered by head movement', 'Spontaneous episodes', 'Continuous since onset'],
+        say:{'Triggered by head movement':'Episodic, triggered by head movement.', 'Spontaneous episodes':'Spontaneous episodes.', 'Continuous since onset':'Continuous since onset.'}},
+      {key:'episode_length', label:'Episode length', type:'single', options:['Seconds', 'Minutes', 'Hours', 'Days'], lead:'Episodes last'},
+      {key:'dizzy_triggers', label:'Triggers', type:'multi', say:{None:'No clear trigger.'}, lead:'Brought on by',
+        options:['Rolling in bed=rolling over in bed', 'Looking up', 'Turning head=turning the head', 'Standing up', 'None']},
+      {key:'hearing', label:'Hearing symptoms', type:'multi', options:['Hearing loss', 'Tinnitus', 'Ear fullness', 'None'],
+        say:{None:'No hearing loss, tinnitus or ear fullness.'}, lead:'Associated'},
+      yesNo('viral', 'Recent viral illness', 'No recent viral illness.', 'Recent viral illness.'),
+      yesNo('new_bp_meds', 'New blood pressure medicines', 'No new or changed blood pressure medicines.', 'Recently started or changed blood pressure medicines.')
+    ]
+  },
+  rectal_pain: {
+    noun: 'rectal pain', severity: true,
+    worse: ['Opening bowels', 'Sitting', 'Walking', 'Coughing/straining=coughing or straining'],
+    better: ['Warm bath=a warm bath', 'Lying down', 'Topical treatment=topical treatment', 'Analgesia'],
+    preRx: ['Paracetamol', 'Ibuprofen', 'Haemorrhoid cream=a haemorrhoid cream', 'Laxative=a laxative', 'Opioid=an opioid'],
+    inv: ['Colonoscopy', 'Flexible sigmoidoscopy'],
+    items: [
+      {key:'pr_bleed', label:'Bleeding', type:'multi', say:{None:'No rectal bleeding.'}, lead:'Blood seen',
+        options:['None', 'On the paper=on the toilet paper', 'In the pan=in the toilet pan', 'Mixed with stool=mixed with the stool', 'Dark blood or clots=as dark blood or clots']},
+      {key:'prolapse', label:'Prolapse / lump', type:'single', options:['None', 'Goes back by itself', 'Pushed back by hand', 'Stays out'],
+        say:{None:'No prolapse or perianal lump.', 'Goes back by itself':'Lump prolapses and goes back by itself.',
+          'Pushed back by hand':'Lump prolapses and needs pushing back by hand.', 'Stays out':'Lump prolapses and stays out.'}},
+      yesNo('defecation_pain', 'Pain on opening bowels', 'No pain on opening bowels.', 'Pain on opening bowels.'),
+      yesNo('straining', 'Constipation or straining', 'No constipation or straining.', 'Constipation or straining at stool.'),
+      yesNo('prev_haem', 'Previous haemorrhoids', 'No previous haemorrhoids.', 'Previous haemorrhoids.'),
+      {key:'thinners', label:'Blood thinners', type:'multi', options:['None', 'Anticoagulant=an anticoagulant', 'Antiplatelet=an antiplatelet'],
+        say:{None:'Not on blood thinners.'}, lead:'Takes'},
+      yesNo('fh_bowel_ca', 'Family history of bowel cancer', 'No family history of bowel cancer.', 'Family history of bowel cancer.'),
+      {key:'peripartum', label:'Pregnant or recently given birth', type:'single', only:'F', options:['No', 'Pregnant', 'Recently given birth'],
+        say:{No:'Not pregnant or recently given birth.', Pregnant:'Currently pregnant.', 'Recently given birth':'Recently given birth.'}}
+    ]
+  },
   urti: {
     noun: 'cold and flu symptoms', severity: false,
     preRx: ['Paracetamol', 'Ibuprofen', 'Decongestant=a decongestant', 'Antibiotics'],
@@ -2590,6 +3423,17 @@ const HPI_ROS_COVERS = {
     [['blood=In stool'], ['rectal bleeding']]
   ],
   joint_pain: [[['stiffness'], ['joint stiffness']]],
+  dizziness: [
+    [['hearing=Hearing loss', 'hearing=None'], ['hearing loss']],
+    [['hearing=Tinnitus', 'hearing=None'], ['tinnitus']],
+    [['hearing=Ear fullness', 'hearing=None'], ['ear fullness']]
+  ],
+  rectal_pain: [
+    [['pr_bleed'], ['rectal bleeding']],
+    [['defecation_pain'], ['painful defecation']],
+    [['prolapse'], ['perianal swelling or lump']],
+    [['straining'], ['constipation']]
+  ],
   abscess: [[['abscess_risk=IV drug use'], ['substance use concerns']]]
 };
 
@@ -3360,6 +4204,58 @@ const EXAM_SECTIONS = [
 
 const examSectionEnabled = {};
 
+// Which exam toggle shows each complaint-module section in the note (none: shown whenever it has text)
+const EXAM_GATES = {
+  general:'general', heent:'heent', neck:'neck', resp:'respiratory', chest_wall:'chest_wall', chest:'chest_wall',
+  cardiac:'cardiac', cardiac_insp:'cardiac', cardiac_ausc:'cardiac',
+  inspection:'abdomen', auscultation:'abdomen', palpation:'abdomen', organomegaly:'abdomen', percussion:'abdomen',
+  hernias:'abdomen', cva:'abdomen', rectal:'abdomen', abdomen:'abdomen', genitourinary:'genitourinary',
+  back:'back', rom:'back', neuro_lower:'back', radicular:'back', hip:'back', cauda:'back', vascular:'back',
+  extremities:'extremities', dvt_inspection:'extremities', dvt_palpation:'extremities', dvt_measurement:'extremities',
+  dvt_pulses:'extremities', dvt_resp:'extremities',
+  neuro:'neurological', nihss_motor:'neurological', nihss_speech:'neurological', nihss_sensation:'neurological',
+  neuro_other:'neurological', hints:'neurological', positional:'neurological', cerebellar:'neurological',
+  perianal:'abdomen', skin:'skin'
+};
+// Complaint sections printed in a body system's place in the note, with their own labels
+const EXAM_SLOTS = {
+  eye: {heent: [['external','Eye (External / Lids)'], ['conjunctiva','Eye (Conjunctiva)'], ['cornea','Eye (Cornea / Fluorescein)'],
+    ['anterior','Eye (Anterior Chamber)'], ['pupils','Eye (Pupils)'], ['eom','Eye (Extraocular Movements)'],
+    ['iop','Eye (Intraocular Pressure)'], ['vision','Eye (Visual Acuity / Fields)'], ['slit','Eye (Slit Lamp)']]},
+  neck_pain: {neck: [['inspection','Neck (Inspection / Palpation)'], ['rom','Neck (Range of Motion)'],
+    ['vascular','Neck (Vascular)'], ['lymph','Neck (Lymph Nodes)']]}
+};
+// Per-complaint exceptions to EXAM_GATES (null: the complaint's own note builder prints it)
+const EXAM_GATE_OVERRIDES = {
+  back_pain: {inspection:'back', palpation:'back', cva:'back', abdomen:'back'},
+  rash: {distribution:'skin', morphology:'skin', characteristics:'skin', mucous:'skin', lymph:'skin', associated:'skin', infection:'skin'},
+  joint_pain: {inspection:null, palpation:null}
+};
+// Sections the complaint's own note builder prints (never repeated by the catch-all)
+const EXAM_OWN_OUTPUT = {
+  rash: ['distribution','morphology','characteristics','mucous','lymph','associated','infection'],
+  nvd: ['vomiting','diarrhea','hydration'],
+  joint_pain: ['joint_selection','inspection','palpation','range_of_motion','functional','systemic'],
+  substance: ['substances','consciousness','vital_signs','pupils','speech_gait','behaviour','skin_signs','withdrawal_signs']
+};
+
+function examGateOf(complaint, key) {
+  const over = EXAM_GATE_OVERRIDES[complaint];
+  if (over && Object.prototype.hasOwnProperty.call(over, key)) return over[key];
+  const slots = EXAM_SLOTS[complaint] || {};
+  for (const gate in slots) if (slots[gate].some(([k]) => k === key)) return gate;
+  return EXAM_GATES[key] || null;
+}
+
+// The toggle for the section holding finding id in the current complaint
+function examGateOfFinding(id) {
+  const complaint = document.getElementById('complaint-select').value;
+  const data = (window.examData || {})[complaint];
+  if (!data) return null;
+  for (const key in data) if (data[key].some(f => f.id === id)) return examGateOf(complaint, key);
+  return null;
+}
+
 function initExamSectionToggles() {
   EXAM_SECTIONS.forEach(s => { examSectionEnabled[s.key] = false; }); // Default to off
   const container = document.getElementById('exam-section-toggles');
@@ -3431,7 +4327,9 @@ function loadComplaintModule() {
     joint_pain: ['general'],
     substance: ['general'],
     abscess: ['general','skin'],
-    gi_bleed: ['general','heent','abdomen','skin']
+    gi_bleed: ['general','heent','abdomen','skin'],
+    dizziness: ['general','heent','cardiac','neurological'],
+    rectal_pain: ['general','abdomen']
   };
   
   // Enable the relevant sections for this complaint
@@ -3465,9 +4363,14 @@ function loadComplaintModule() {
     joint_pain: buildJointPainModule,
     substance: buildSubstanceModule,
     abscess: buildAbscessModule,
-    gi_bleed: buildGIBleedModule
+    gi_bleed: buildGIBleedModule,
+    dizziness: buildDizzinessModule,
+    rectal_pain: buildRectalModule
   };
   if (modules[val]) modules[val](container);
+  // Every section the complaint shows starts with its toggle on
+  const shown = (window.examData || {})[val];
+  if (shown) Object.keys(shown).forEach(key => { const gate = examGateOf(val, key); if (gate) autoEnableExamSection(gate); });
   buildDecisionTools(val, container);
   updateDot('dot-complaint-module', 'active');
 }
@@ -3920,6 +4823,8 @@ function toggleExamFindingData(module, section, id, el) {
   const textEl = document.getElementById('efit-' + id);
   el.classList.remove('selected', 'omit');
   if (next === 'abnormal') {
+    const gate = examGateOf(module, section);
+    if (gate) autoEnableExamSection(gate);
     el.classList.add('selected');
     textEl.textContent = finding.abnormal;
   } else if (next === 'omit') {
@@ -3935,9 +4840,13 @@ function toggleChip(el, id, label) {
   const list = document.getElementById('cbl-' + id);
   const selected = list ? Array.from(list.querySelectorAll('.chip.selected')).map(c => c.dataset.value) : [];
   examFindings[id] = selected.length > 0 ? label + ': ' + selected.join(', ') : '';
+  const gate = selected.length > 0 && examGateOfFinding(id);
+  if (gate) autoEnableExamSection(gate);
 }
 
 function updateExamDropdown(id, label, selectEl) {
+  const gate = (selectEl.multiple ? selectEl.selectedOptions.length && Array.from(selectEl.selectedOptions).some(o => o.value) : selectEl.value) && examGateOfFinding(id);
+  if (gate) autoEnableExamSection(gate);
   if (selectEl.multiple) {
     // Multi-select: get all selected options
     const selected = Array.from(selectEl.selectedOptions).map(opt => opt.value).filter(v => v);
@@ -4503,6 +5412,16 @@ function generateOutput() {
     return renderModuleSection(moduleData[key]);
   }
 
+  // Complaint sections printed in a body system's place (e.g. the eye exam under HEENT)
+  function slotLines(gate) {
+    return ((EXAM_SLOTS[complaint] || {})[gate] || []).map(([key, label]) => {
+      const text = moduleSection(key);
+      return text ? label + ': ' + text + '\n' : '';
+    }).join('');
+  }
+  // A section that belongs under Abdomen for this complaint
+  const abdoSection = key => examGateOf(complaint, key) === 'abdomen' ? moduleSection(key) : null;
+
   // Map of module section keys that cover each scaffold system.
   // Order matters: first match wins for the primary label.
   // Multiple keys can contribute to the same output system.
@@ -4534,8 +5453,11 @@ function generateOutput() {
   // EYES / HEENT
   if (examSectionEnabled['heent']) {
     const heentText = moduleSection('heent');
+    const heentSlot = slotLines('heent');
     if (heentText) {
       output += 'HEENT: ' + heentText + '\n';
+    } else if (heentSlot) {
+      output += heentSlot;
     } else {
       output += 'Eyes: Open and symmetrical, no periorbital swelling or visible discharge. Pupils appear equal and reactive to light. No obvious scleral icterus or conjunctival injection.\n';
       output += 'Ears: External ears normal in appearance, no discharge or visible lesions.\n';
@@ -4546,7 +5468,9 @@ function generateOutput() {
   // NECK
   if (examSectionEnabled['neck']) {
     const neckText = moduleSection('neck');
-    output += 'Neck: ' + (neckText || 'Trachea appears midline, no visible swelling or masses.') + '\n';
+    const neckSlot = slotLines('neck');
+    if (neckText || !neckSlot) output += 'Neck: ' + (neckText || 'Trachea appears midline, no visible swelling or masses.') + '\n';
+    output += neckSlot;
   }
 
   // RESPIRATORY
@@ -4583,15 +5507,16 @@ function generateOutput() {
 
   // ABDOMEN
   const isBackPain = (complaint === 'back_pain');
-  const abdoInspText = isBackPain ? null : moduleSection('inspection');
-  const abdoAuscText = moduleSection('auscultation');
-  const abdoPalpText = isBackPain ? null : moduleSection('palpation');
-  const abdoOrgText = moduleSection('organomegaly');
-  const abdoPercText = moduleSection('percussion');
-  const abdoHernText = moduleSection('hernias');
-  const abdoCvaText = isBackPain ? null : moduleSection('cva');
-  const abdoRectalText = moduleSection('rectal');
-  const abdoText = isBackPain ? null : moduleSection('abdomen');
+  const abdoInspText = abdoSection('inspection');
+  const abdoAuscText = abdoSection('auscultation');
+  const abdoPalpText = abdoSection('palpation');
+  const abdoOrgText = abdoSection('organomegaly');
+  const abdoPercText = abdoSection('percussion');
+  const abdoHernText = abdoSection('hernias');
+  const abdoCvaText = abdoSection('cva');
+  const abdoRectalText = abdoSection('rectal');
+  const abdoPerianalText = abdoSection('perianal');
+  const abdoText = abdoSection('abdomen');
   if (examSectionEnabled['abdomen']) {
     if (abdoInspText || abdoAuscText || abdoPalpText || abdoOrgText || abdoPercText || abdoHernText) {
       if (abdoInspText) output += 'Abdomen (Inspection): ' + abdoInspText + '\n';
@@ -4601,10 +5526,12 @@ function generateOutput() {
       if (abdoPercText) output += 'Abdomen (Percussion): ' + abdoPercText + '\n';
       if (abdoHernText) output += 'Hernias: ' + abdoHernText + '\n';
       if (abdoCvaText) output += 'CVA/Flank: ' + abdoCvaText + '\n';
+      if (abdoPerianalText) output += 'Perianal Inspection: ' + abdoPerianalText + '\n';
       if (abdoRectalText) output += 'Rectal: ' + abdoRectalText + '\n';
     } else if (abdoText) {
       output += 'Abdomen: ' + abdoText + '\n';
       if (abdoCvaText) output += 'CVA/Flank: ' + abdoCvaText + '\n';
+      if (abdoPerianalText) output += 'Perianal Inspection: ' + abdoPerianalText + '\n';
       if (abdoRectalText) output += 'Rectal: ' + abdoRectalText + '\n';
     } else if (!isBackPain) {
       output += 'Abdomen: Soft, non-tender, non-distended. No guarding or rebound.\n';
@@ -4616,6 +5543,9 @@ function generateOutput() {
     const genitourinaryText = moduleSection('genitourinary');
     if (genitourinaryText) {
       output += 'Genitourinary: ' + genitourinaryText + '\n';
+    } else if (!moduleData || !moduleData.genitourinary) {
+      // Switched on for a complaint with no genitourinary findings of its own
+      output += 'Genitourinary: External genitalia normal in appearance, no swelling, lesions or discharge.\n';
     }
     // Global CVA/Flank - for uro module (not back_pain, not abdo block already handled above)
     if (!isBackPain && !abdoText && !abdoInspText) {
@@ -4686,6 +5616,11 @@ function generateOutput() {
     if (nihssSpeechText) output += 'Speech and Language (NIHSS): ' + nihssSpeechText + '\n';
     if (nihssSensationText) output += 'Sensation and Coordination (NIHSS): ' + nihssSensationText + '\n';
     if (neuroOtherText) output += 'Neurological (Other): ' + neuroOtherText + '\n';
+    // Dizziness: HINTS, positional tests, cerebellar signs and gait
+    ['hints', 'positional', 'cerebellar'].forEach(key => {
+      const text = moduleSection(key);
+      if (text) output += formatSectionLabel(key) + ': ' + text + '\n';
+    });
   }
 
   // SKIN
@@ -4729,6 +5664,15 @@ function generateOutput() {
 
   // Substance use / intoxication / withdrawal
   if (complaint === 'substance') output += generateSubstanceOutput(examFindings);
+
+  // Catch-all: any other complaint section with text that is not in the note yet (its toggle permitting)
+  if (moduleData) Object.keys(moduleData).forEach(key => {
+    if ((EXAM_OWN_OUTPUT[complaint] || []).includes(key)) return;
+    const gate = examGateOf(complaint, key);
+    if (gate && !examSectionEnabled[gate]) return;
+    const text = renderModuleSection(moduleData[key]);
+    if (text && !output.includes(text)) output += formatSectionLabel(key) + ': ' + text + '\n';
+  });
 
   // PSYCHIATRIC
   if (examSectionEnabled['psychiatric']) {
@@ -4816,7 +5760,9 @@ function getComplaintLabel(key) {
     joint_pain:'Joint Pain / Arthritis',
     substance:'Substance Use / Intoxication / Withdrawal',
     abscess:'Abscess / Skin Infection',
-    gi_bleed:'GI Bleeding'
+    gi_bleed:'GI Bleeding',
+    dizziness:'Dizziness / Vertigo',
+    rectal_pain:'Haemorrhoids / Rectal Pain'
   };
   return map[key] || key;
 }
@@ -4835,7 +5781,8 @@ function formatSectionLabel(key) {
     airway:'Airway / Angioedema', genitourinary:'Genitourinary',
     nihss_motor:'Motor (NIHSS)', nihss_speech:'Speech and Language (NIHSS)',
     nihss_sensation:'Sensation and Coordination (NIHSS)', neuro_other:'Neurological (Other)',
-    flank:'CVA / Flank', scrotal:'Genitourinary'
+    flank:'CVA / Flank', scrotal:'Genitourinary',
+    hints:'HINTS', positional:'Positional Testing', cerebellar:'Cerebellar / Gait', perianal:'Perianal Inspection'
   };
   return map[key] || key.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 }
@@ -4939,6 +5886,15 @@ Arterial insufficiency: Pulses present bilaterally, capillary refill normal, no 
 Compartment syndrome: No severe pain out of proportion, no tense compartments, no motor or sensory deficit.
 Necrotising fasciitis: No crepitus, no systemic toxicity, no rapidly progressing erythema with bullae.
 Abnormalities noted above addressed in MDM.`,
+    dizziness: `Posterior circulation stroke: ${['diz_hit','diz_nyst','diz_skew'].some(id => examFindings[id]) ? 'HINTS examination documented above; no' : 'No'} focal neurological deficit, no dysarthria or diplopia, no limb or gait ataxia, able to walk unaided.
+Arrhythmia: Regular pulse, no palpitations or syncope with the episodes.
+Haemorrhage / anaemia: No pallor, no reported blood loss.
+Abnormalities noted above addressed in MDM.`,
+    rectal_pain: `Perianal sepsis / Fournier gangrene: No fever, no perianal or perineal cellulitis, no fluctuant collection, no crepitus, pain not out of proportion to examination.
+Strangulated haemorrhoids: No irreducible, dusky or necrotic prolapsed haemorrhoids.
+Malignancy: No rectal mass, no unintentional weight loss, no change in bowel habit.
+Significant haemorrhage: No haemodynamic instability, no pallor, bleeding not ongoing.
+Abnormalities noted above addressed in MDM.`,
     gi_bleed: `Haemorrhagic shock: No tachycardia, hypotension, pallor, diaphoresis, cool peripheries or delayed capillary refill.
 Variceal bleeding / chronic liver disease: No jaundice, ascites, caput medusae, spider naevi or asterixis.
 Brisk upper GI bleed presenting as haematochezia: No haemodynamic instability accompanying rectal bleeding.
@@ -5041,6 +5997,7 @@ function resetAll() {
 
   // Reset output
   showOutput('Tap Generate Note to build your output.', '');
+  renderPatientBar();
   showToast('All fields reset');
 }
 
@@ -5467,6 +6424,12 @@ function buildTraumaModule(container) {
       {id:'tr_neuro', normal:'Alert and oriented x3, motor and sensation intact in all four limbs', abnormal:'Focal neurological deficit: ___'},
       {id:'tr_gcs', normal:'GCS 15', abnormal:'GCS impaired, documented separately'}
     ],
+    genitourinary: [
+      {id:'tr_meatus', normal:'No blood at the urethral meatus', abnormal:'Blood at the urethral meatus, urethral injury suspected, avoid urethral catheterisation until assessed'},
+      {id:'tr_perineum', normal:'No perineal or scrotal bruising or swelling', abnormal:'Perineal or scrotal bruising or swelling at ___'},
+      {id:'tr_pr', omit:true, normal:'Rectal examination: normal anal tone, no blood, prostate not high-riding', abnormal:'Rectal examination abnormal: ___ (reduced tone / blood / high-riding prostate)'},
+      {id:'tr_pv', omit:true, normal:'Vaginal examination: no blood or laceration', abnormal:'Vaginal examination: blood or laceration present'}
+    ],
     skin: [
       {id:'tr_lacerations', normal:'No lacerations requiring closure', abnormal:'Laceration(s) at ___ requiring closure'},
       {id:'tr_abrasions', normal:'Minor abrasions noted and cleaned', abnormal:'Significant abrasions at ___'},
@@ -5482,6 +6445,7 @@ function buildTraumaModule(container) {
     {key:'chest',title:'Chest / Chest Wall'},
     {key:'cardiac',title:'Cardiovascular'},
     {key:'abdomen',title:'Abdomen / Pelvis'},
+    {key:'genitourinary',title:'Genitourinary / Perineum (rectal and vaginal exams omitted until tapped)'},
     {key:'back',title:'Back / T-Spine / L-Spine'},
     {key:'extremities',title:'Extremities'},
     {key:'neuro',title:'Neurological'},
@@ -5518,8 +6482,8 @@ function buildTraumaModule(container) {
   secs.forEach(s => {
     html += `<div class="exam-findings-sub"><div class="sub-label">${s.title}</div>`;
     window.examData.trauma[s.key].forEach(f => {
-      examFindings[f.id] = 'normal';
-      html += `<div class="finding-item" id="efi-${f.id}" onclick="toggleExamFindingData('trauma','${s.key}','${f.id}',this)">
+      examFindings[f.id] = f.omit ? 'omit' : 'normal';
+      html += `<div class="finding-item${f.omit ? ' omit' : ''}" id="efi-${f.id}" onclick="toggleExamFindingData('trauma','${s.key}','${f.id}',this)">
         <div class="fi-dot"></div>
         <div class="fi-text" id="efit-${f.id}">${f.normal}</div>
       </div>`;
@@ -5911,7 +6875,10 @@ function generateRashOutput(examFindings) {
   const surfaces  = surEl ? Array.from(surEl.selectedOptions).map(o=>o.value).filter(Boolean) : [];
   const border    = document.getElementById('sel-rash_border')?.value || '';
 
-  const hasData = locations.length > 0 || primary.length > 0 || colours.length > 0;
+  // Any entry about the rash means there is a rash to describe
+  const charIds = ['rash_blanch','rash_tender','rash_pruritic','rash_painful','rash_nikolsky','rash_size'];
+  const hasData = locations.length > 0 || primary.length > 0 || colours.length > 0 || surfaces.length > 0 || !!pattern || !!border
+    || charIds.some(id => examFindings[id] === 'abnormal');
   let skinLine = '';
 
   if (!hasData) {
@@ -5945,6 +6912,8 @@ function generateRashOutput(examFindings) {
     else s1 += ' ' + verb + ' present';
     if (border) s1 += ', with ' + border + ' borders';
     s1 += '.';
+    if (examFindings['rash_size'] === 'abnormal') s1 += ' Large lesions greater than ___cm.';
+    else if (examFindings['rash_size'] !== 'omit') s1 += ' Lesion size: ___ (mm or cm).';
 
     const chars = [];
     if (examFindings['rash_blanch'] === 'abnormal') chars.push('Lesions are non-blanching, raising concern for purpura, vasculitis, or meningococcal disease.');
@@ -6030,7 +6999,7 @@ function generateNVDOutput(examFindings) {
   const nvdVomCols    = nvdVomColEl ? Array.from(nvdVomColEl.selectedOptions).map(o=>o.value).filter(Boolean) : [];
   const nvdVomBlood   = document.getElementById('sel-nvd_vom_blood')?.value || '';
 
-  if (nvdVomPresent !== 'omit' && (nvdVomFreq || nvdVomCols.length > 0 || nvdVomPresent === 'abnormal')) {
+  if (nvdVomPresent !== 'omit' && (nvdVomFreq || nvdVomCols.length > 0 || nvdVomBlood || nvdVomPresent === 'abnormal')) {
     const vomParts = [];
     if (nvdVomFreq && nvdVomCols.length > 0)
       vomParts.push(capitalizeFirst(nvdVomFreq) + ' of ' + nvdVomCols.join(', ') + ' emesis');
@@ -6052,7 +7021,7 @@ function generateNVDOutput(examFindings) {
   const nvdDiaCols    = nvdDiaColEl ? Array.from(nvdDiaColEl.selectedOptions).map(o=>o.value).filter(Boolean) : [];
   const nvdDiaBlood   = document.getElementById('sel-nvd_dia_blood')?.value || '';
 
-  if (nvdDiaPresent !== 'omit' && (nvdDiaFreq || nvdDiaCols.length > 0 || nvdDiaPresent === 'abnormal')) {
+  if (nvdDiaPresent !== 'omit' && (nvdDiaFreq || nvdDiaCols.length > 0 || nvdDiaCons || nvdDiaBlood || nvdDiaPresent === 'abnormal')) {
     const descParts = [];
     if (nvdDiaCons) descParts.push(nvdDiaCons);
     if (nvdDiaCols.length > 0) descParts.push(nvdDiaCols.join(', '));
@@ -6469,6 +7438,103 @@ function buildJointPainModule(container) {
 }
 
 // --- GI BLEEDING ---
+// --- DIZZINESS / VERTIGO ---
+function buildDizzinessModule(container) {
+  window.examData = window.examData || {};
+  window.examData.dizziness = {
+    general: [
+      {id:'diz_gen', normal:'Alert, oriented, comfortable at rest', abnormal:'Unwell, nauseated or vomiting, unable to sit up without symptoms'}
+    ],
+    heent: [
+      {id:'diz_ears', normal:'Tympanic membranes normal bilaterally, no vesicles in the ear canals', abnormal:'Ear abnormality: ___ (vesicles / effusion / perforation / wax)'},
+      {id:'diz_hearing', normal:'Hearing grossly equal bilaterally', abnormal:'Reduced hearing on the ___'}
+    ],
+    cardiac: [
+      {id:'diz_rhythm', normal:'Heart rate regular, heart sounds normal, no murmurs', abnormal:'Irregular rhythm or murmur: ___'}
+    ],
+    neuro: [
+      {id:'diz_cn', normal:'Cranial nerves II–XII grossly intact', abnormal:'Cranial nerve deficit: ___'},
+      {id:'diz_eom', normal:'Extraocular movements full, no diplopia', abnormal:'Diplopia or restricted eye movements: ___'},
+      {id:'diz_power', normal:'Power 5/5 in all four limbs', abnormal:'Limb weakness: ___'},
+      {id:'diz_sens', normal:'Sensation intact in all four limbs', abnormal:'Sensory deficit: ___'},
+      {id:'diz_speech', normal:'Speech normal, no dysarthria', abnormal:'Dysarthria present'}
+    ],
+    hints: [
+      {id:'diz_hit', type:'dropdown', label:'Head impulse test', options:['corrective saccade to the ___ side (peripheral pattern)',
+        'no corrective saccade (central pattern if vertigo is continuous)', 'not performed (vertigo not continuous)']},
+      {id:'diz_nyst', type:'dropdown', label:'Nystagmus', options:['none', 'unidirectional horizontal, beating to the ___ (peripheral pattern)',
+        'direction-changing on lateral gaze (central pattern)', 'vertical or pure torsional (central pattern)']},
+      {id:'diz_skew', type:'dropdown', label:'Test of skew', options:['no vertical refixation (normal)', 'vertical refixation present (central pattern)']}
+    ],
+    positional: [
+      {id:'diz_dix_r', type:'dropdown', label:'Dix-Hallpike (right)', options:['negative', 'positive, upbeating torsional nystagmus reproducing vertigo', 'not performed']},
+      {id:'diz_dix_l', type:'dropdown', label:'Dix-Hallpike (left)', options:['negative', 'positive, upbeating torsional nystagmus reproducing vertigo', 'not performed']},
+      {id:'diz_roll', type:'dropdown', label:'Supine roll test', options:['negative', 'positive, horizontal nystagmus reproducing vertigo', 'not performed']}
+    ],
+    cerebellar: [
+      {id:'diz_fn', normal:'Finger-nose testing normal bilaterally, no dysmetria', abnormal:'Dysmetria on finger-nose testing on the ___'},
+      {id:'diz_hs', normal:'Heel-shin testing normal bilaterally', abnormal:'Heel-shin ataxia on the ___'},
+      {id:'diz_dysdiad', normal:'No dysdiadochokinesia', abnormal:'Dysdiadochokinesia on the ___'},
+      {id:'diz_gait', normal:'Gait steady, able to walk unaided', abnormal:'Unable to walk unaided or broad-based ataxic gait'},
+      {id:'diz_romberg', normal:'Romberg negative', abnormal:'Romberg positive'}
+    ],
+    ortho: [
+      {id:'diz_ortho', normal:'Lying and standing blood pressure: no postural drop', abnormal:'Postural drop on standing: ___ mmHg systolic, with symptoms'}
+    ]
+  };
+  const secs = [
+    {key:'general', title:'General'},
+    {key:'heent', title:'Ears'},
+    {key:'cardiac', title:'Cardiovascular'},
+    {key:'neuro', title:'Neurological'},
+    {key:'hints', title:'HINTS (acute continuous vertigo only)'},
+    {key:'positional', title:'Positional Testing'},
+    {key:'cerebellar', title:'Cerebellar / Gait'},
+    {key:'ortho', title:'Lying and Standing BP'}
+  ];
+  container.innerHTML = buildModuleHTML('dizziness', 'Dizziness / Vertigo Exam Findings', secs);
+}
+
+// --- HAEMORRHOIDS / RECTAL PAIN ---
+function buildRectalModule(container) {
+  window.examData = window.examData || {};
+  window.examData.rectal_pain = {
+    general: [
+      {id:'rp_gen', normal:'Alert, comfortable at rest', abnormal:'In significant pain, unable to sit comfortably'},
+      {id:'rp_sys', normal:'No signs of systemic illness', abnormal:'Appears systemically unwell, febrile or toxic'}
+    ],
+    abdomen: [
+      {id:'rp_abd', normal:'Soft, non-tender, non-distended', abnormal:'Abdominal tenderness at ___'},
+      {id:'rp_mass', normal:'No palpable abdominal mass', abnormal:'Palpable abdominal mass at ___'}
+    ],
+    perianal: [
+      {id:'rp_ext_haem', normal:'No thrombosed external haemorrhoid', abnormal:"Thrombosed external haemorrhoid at ___ o'clock"},
+      {id:'rp_int_haem', normal:'No prolapsed internal haemorrhoids', abnormal:"Prolapsed internal haemorrhoids at ___ o'clock"},
+      {id:'rp_prolapse', type:'dropdown', label:'Prolapse', options:['reducible', 'irreducible', 'strangulated (dusky, oedematous, very tender)']},
+      {id:'rp_fissure', normal:'No anal fissure', abnormal:'Anal fissure present'},
+      {id:'rp_fissure_site', type:'dropdown', label:'Fissure site', options:['posterior midline', 'anterior midline', 'lateral (atypical)']},
+      {id:'rp_tags', normal:'No skin tags', abnormal:'Skin tags present'},
+      {id:'rp_abscess', normal:'No perianal abscess, fluctuance or cellulitis', abnormal:"Fluctuant, tender perianal swelling at ___ o'clock, consistent with abscess"},
+      {id:'rp_fistula', normal:'No external fistula opening', abnormal:"External fistula opening at ___ o'clock"},
+      {id:'rp_pilonidal', normal:'No pilonidal sinus or abscess', abnormal:'Pilonidal sinus or abscess in the natal cleft'}
+    ],
+    rectal: [
+      {id:'rp_dre_deferred', omit:true, normal:'Digital rectal examination deferred due to pain', abnormal:'Digital rectal examination declined by patient'},
+      {id:'rp_dre_tone', omit:true, normal:'Normal anal tone', abnormal:'Reduced anal tone'},
+      {id:'rp_dre_tender', omit:true, normal:'No rectal tenderness', abnormal:'Rectal tenderness present'},
+      {id:'rp_dre_mass', omit:true, normal:'No palpable rectal mass', abnormal:'Palpable rectal mass at ___ cm'},
+      {id:'rp_glove', type:'dropdown', label:'On glove', options:['brown stool', 'bright red blood', 'dark blood or clots', 'melaena', 'mucus', 'no stool in rectum']}
+    ]
+  };
+  const secs = [
+    {key:'general', title:'General'},
+    {key:'abdomen', title:'Abdomen'},
+    {key:'perianal', title:'Perianal Inspection'},
+    {key:'rectal', title:'Rectal Exam (omitted until tapped)'}
+  ];
+  container.innerHTML = buildModuleHTML('rectal_pain', 'Haemorrhoids / Rectal Pain Exam Findings', secs);
+}
+
 function buildGIBleedModule(container) {
   window.examData = window.examData || {};
   window.examData.gi_bleed = {
