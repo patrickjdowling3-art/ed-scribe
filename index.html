@@ -943,6 +943,14 @@
         <div class="field-label">MRN</div>
         <input type="text" id="pt-mrn" autocomplete="off" oninput="markExamDirty()">
       </div>
+      <div class="field-group">
+        <div class="field-label">Sex</div>
+        <select id="pt-sex" onchange="applyPertinentROS();onHpiSexChange();applySexVisibility();markExamDirty()">
+          <option value="male">Male</option>
+          <option value="female">Female</option>
+          <option value="person">Person</option>
+        </select>
+      </div>
     </div>
   </div>
 
@@ -1047,14 +1055,6 @@
             <option value="middle-aged adult">Middle-aged adult</option>
             <option value="older adult">Older adult</option>
             <option value="elderly adult">Elderly adult</option>
-          </select>
-        </div>
-        <div class="vital-field">
-          <label>Sex</label>
-          <select id="pt-sex" onchange="applyPertinentROS();onHpiSexChange();markExamDirty()">
-            <option value="male">Male</option>
-            <option value="female">Female</option>
-            <option value="person">Person</option>
           </select>
         </div>
       </div>
@@ -2403,6 +2403,8 @@ function ptApplyAcrossUpdate(snap) {
   ptKeepFresh(fresh);
   updateLabHints();
   updateHpiDot();
+  refreshDetailDropdowns();
+  applySexVisibility();
   showTab(snap.subTab || 'exam');
   window.scrollTo(0, snap.scrollY || 0);
 }
@@ -2617,11 +2619,20 @@ function generateROSOutput(skip = new Set()) {
 
 let pertinentKeys = [];   // 'sys|finding' for each item currently preloaded for the chief complaint
 
-// The complaint's pertinent entries that apply to the current sex ('person' gets both)
-function pertinentFor(complaint) {
+// Whether something marked only:'F' / only:'M' applies to the current sex ('person' gets both)
+function sexAllows(only) {
   const sex = document.getElementById('pt-sex').value;
-  return (COMPLAINT_ROS[complaint] || []).filter(([, , only]) =>
-    !only || sex === 'person' || (only === 'F' ? sex === 'female' : sex === 'male'));
+  return !only || sex === 'person' || (only === 'F' ? sex === 'female' : sex === 'male');
+}
+
+// Show or hide every exam, abscess and lab element marked data-only="F" / "M"
+function applySexVisibility() {
+  document.querySelectorAll('[data-only]').forEach(el => { el.style.display = sexAllows(el.dataset.only) ? '' : 'none'; });
+}
+
+// The complaint's pertinent entries that apply to the current sex
+function pertinentFor(complaint) {
+  return (COMPLAINT_ROS[complaint] || []).filter(([, , only]) => sexAllows(only));
 }
 
 // Preload the chief complaint's pertinent ROS. Items that drop out are cleared;
@@ -3074,8 +3085,6 @@ const COMPLAINT_HPI = {
       {key:'episode_length', label:'Episode length', type:'single', options:['Seconds', 'Minutes', 'Hours', 'Days'], lead:'Episodes last'},
       {key:'dizzy_triggers', label:'Triggers', type:'multi', say:{None:'No clear trigger.'}, lead:'Brought on by',
         options:['Rolling in bed=rolling over in bed', 'Looking up', 'Turning head=turning the head', 'Standing up', 'None']},
-      {key:'hearing', label:'Hearing symptoms', type:'multi', options:['Hearing loss', 'Tinnitus', 'Ear fullness', 'None'],
-        say:{None:'No hearing loss, tinnitus or ear fullness.'}, lead:'Associated'},
       yesNo('viral', 'Recent viral illness', 'No recent viral illness.', 'Recent viral illness.'),
       yesNo('new_bp_meds', 'New blood pressure medicines', 'No new or changed blood pressure medicines.', 'Recently started or changed blood pressure medicines.')
     ]
@@ -3423,11 +3432,6 @@ const HPI_ROS_COVERS = {
     [['blood=In stool'], ['rectal bleeding']]
   ],
   joint_pain: [[['stiffness'], ['joint stiffness']]],
-  dizziness: [
-    [['hearing=Hearing loss', 'hearing=None'], ['hearing loss']],
-    [['hearing=Tinnitus', 'hearing=None'], ['tinnitus']],
-    [['hearing=Ear fullness', 'hearing=None'], ['ear fullness']]
-  ],
   rectal_pain: [
     [['pr_bleed'], ['rectal bleeding']],
     [['defecation_pain'], ['painful defecation']],
@@ -3690,8 +3694,8 @@ const LAB_PANELS = [
     {kind:'choice', key:'ddimer_unit', label:'D-dimer units', options:[['ng/mL FEU','ng/mL FEU'],['µg/mL FEU','µg/mL FEU'],['mg/L FEU','mg/L FEU']]}
   ]},
   {key:'other_bloods', title:'Other Bloods', items:[
-    {kind:'value', key:'hcg', label:'β-hCG (serum)', short:'β-hCG', unit:'IU/L'},
-    {kind:'choice', key:'hcg_urine', label:'β-hCG (urine)', options:[['positive','Positive'],['negative','Negative']]},
+    {kind:'value', key:'hcg', label:'β-hCG (serum)', short:'β-hCG', unit:'IU/L', only:'F'},
+    {kind:'choice', key:'hcg_urine', label:'β-hCG (urine)', options:[['positive','Positive'],['negative','Negative']], only:'F'},
     {kind:'value', key:'mg', label:'Magnesium', short:'Mg', unit:'mmol/L'},
     {kind:'value', key:'phos', label:'Phosphate', short:'Phosphate', unit:'mmol/L'}
   ]},
@@ -3810,6 +3814,7 @@ function labGasCardHTML(gas) {
 }
 
 function labItemHTML(item) {
+  if (item.only) return `<div data-only="${item.only}">${labItemHTML({...item, only: undefined})}</div>`;
   if (item.kind === 'value') return labValueHTML(item);
   if (item.kind === 'textline') {
     return `<div class="lab-row lab-textline">
@@ -3851,6 +3856,7 @@ function buildLabsTab() {
       <div class="section-body open">${panel.items.map(labItemHTML).join('')}<div class="lab-hint" data-hint-panel="${panel.key}"></div></div>
     </div>`).join('');
   updateLabHints();
+  applySexVisibility();
 }
 
 function setLabValue(el) {
@@ -3934,7 +3940,7 @@ function labBlocks() {
   lines.phos = line('phos');
   if (labState.choices.ddimer_unit) lines.ddimer = line('ddimer', undefined, labState.choices.ddimer_unit);
   if (labState.choices.bnp_type) lines.bnp = line('bnp', labState.choices.bnp_type);
-  const hcg = [line('hcg', labItem('hcg').label),
+  const hcg = !sexAllows('F') ? [] : [line('hcg', labItem('hcg').label),
     labState.choices.hcg_urine ? `${labItem('hcg_urine').label}: ${labState.choices.hcg_urine}` : ''].filter(Boolean);
   if (hcg.length) lines.hcg = hcg.join('\n');
   if (labText('other')) lines.other = `Other: ${labText('other')}`;
@@ -4372,6 +4378,7 @@ function loadComplaintModule() {
   const shown = (window.examData || {})[val];
   if (shown) Object.keys(shown).forEach(key => { const gate = examGateOf(val, key); if (gate) autoEnableExamSection(gate); });
   buildDecisionTools(val, container);
+  applySexVisibility();
   updateDot('dot-complaint-module', 'active');
 }
 
@@ -5375,19 +5382,17 @@ function generateOutput() {
   // Helper: render a complaint module section into text
   function renderModuleSection(findings) {
     // omit state = excluded from output entirely
-    const active = findings.filter(f => examFindings[f.id] !== 'omit');
+    const active = findings.filter(f => examFindings[f.id] !== 'omit' && sexAllows(f.only));
     const dropdownValues = [];
     const abnormal = [];
     const normal = [];
     
     active.forEach(f => {
-      if (f.type === 'dropdown' || f.type === 'multi-dropdown') {
-        // Dropdown field - value stored directly in examFindings
-        // Include if value exists and is not empty string
+      if (f.type === 'dropdown' || f.type === 'multi-dropdown' || f.type === 'detail-dropdown') {
+        // Dropdown field - value stored directly in examFindings; f.emptyNormal prints the normal text when nothing is chosen
         const val = examFindings[f.id];
-        if (val && val !== '') {
-          dropdownValues.push(val);
-        }
+        if (val) dropdownValues.push(val);
+        else if (f.emptyNormal) normal.push(f);
       } else if (examFindings[f.id] === 'abnormal') {
         abnormal.push(f);
       } else if (examFindings[f.id] !== 'abnormal') {
@@ -5395,6 +5400,15 @@ function generateOutput() {
       }
     });
     
+    // A pair (right and left ear) that is all normal reads as one bilateral sentence
+    const pairs = {};
+    normal.forEach(f => { if (f.pair) (pairs[f.pair] = pairs[f.pair] || []).push(f); });
+    Object.values(pairs).forEach(group => {
+      if (group.length !== active.filter(f => f.pair === group[0].pair).length) return;
+      normal.splice(normal.indexOf(group[0]), 1, {normal: group[0].pairNormal});
+      group.slice(1).forEach(f => normal.splice(normal.indexOf(f), 1));
+    });
+
     let text = '';
     if (dropdownValues.length > 0) text += dropdownValues.join('. ') + '. ';
     if (abnormal.length > 0) text += abnormal.map(f => f.abnormal).join('. ') + '. ';
@@ -5916,7 +5930,10 @@ Meningitis: No meningismus, no altered mental status, no petechial rash.
 Abnormalities noted above addressed in MDM.`,
     none: ''
   };
-  return synthMap[complaint] || '';
+  // Red flags that only apply to one sex
+  const SYNTH_SEX = {'Testicular torsion:':'M', 'Ectopic pregnancy:':'F'};
+  return (synthMap[complaint] || '').split('\n').filter(line =>
+    !Object.entries(SYNTH_SEX).some(([start, only]) => line.startsWith(start) && !sexAllows(only))).join('\n');
 }
 
 function copyOutput() {
@@ -5991,6 +6008,7 @@ function resetAll() {
 
   // Reset labs
   resetLabs();
+  applySexVisibility();
 
   // Reset HPI (after the complaint is back to Basic scaffold)
   resetHPI();
@@ -6009,6 +6027,61 @@ function resetAll() {
 // NEW COMPLAINT MODULE BUILDERS
 // ============================================================
 
+// data-only on a section whose findings all belong to one sex, so its heading hides with them
+function sectionOnlyAttr(findings) {
+  const only = findings[0] && findings[0].only;
+  return only && findings.every(f => f.only === only) ? ` data-only="${only}"` : '';
+}
+
+function examFindingDef(id) {
+  const data = (window.examData || {})[document.getElementById('complaint-select').value] || {};
+  for (const key in data) { const f = data[key].find(x => x.id === id); if (f) return f; }
+  return null;
+}
+
+// A dropdown whose "present" choices open size and location boxes (e.g. external haemorrhoid)
+function detailDropdownText(f, value, details) {
+  if (!value) return '';
+  if (!f.withDetails.includes(value)) return f.text[value];
+  const size = (details.size || '').trim() || '___';
+  const loc = (details.loc || '').trim().replace(/\s*o\s*['\u2019`]?\s*clock\.?$/i, '').trim() || '___';
+  return `${f.text[value]}, measuring ${size}, at ${loc} o'clock`;
+}
+
+function detailDropdownHTML(f) {
+  const first = f.options[0][0];
+  examFindings[f.id] = detailDropdownText(f, first, {});
+  return `<div class="field-group" style="margin-bottom:10px;">
+    <div class="field-label">${f.label}</div>
+    <select id="sel-${f.id}" onchange="updateDetailDropdown('${f.id}')" style="${ROS_INPUT_STYLE}">
+      <option value="">-- Omit --</option>
+      ${f.options.map(([v, t]) => `<option value="${escAttr(v)}"${v === first ? ' selected' : ''}>${t}</option>`).join('')}
+    </select>
+    <div id="det-${f.id}" class="vitals-grid" style="display:none;margin-top:6px;">
+      ${f.details.map(d => `<div class="vital-field"><label>${d.label}</label><input type="text" autocomplete="off" data-detail="${d.key}" placeholder="${escAttr(d.placeholder)}" oninput="updateDetailDropdown('${f.id}')"></div>`).join('')}
+    </div>
+  </div>`;
+}
+
+function updateDetailDropdown(id) {
+  const f = examFindingDef(id);
+  const value = document.getElementById('sel-' + id).value;
+  const box = document.getElementById('det-' + id);
+  const details = {};
+  box.querySelectorAll('input[data-detail]').forEach(i => { details[i.dataset.detail] = i.value; });
+  const open = f.withDetails.includes(value);
+  box.style.display = open ? '' : 'none';
+  examFindings[id] = detailDropdownText(f, value, details);
+  const gate = open && examGateOfFinding(id);
+  if (gate) autoEnableExamSection(gate);
+  markExamDirty();
+}
+
+// Recompute every size-and-location dropdown from what is on screen (a patient saved by an older version may hold an old value)
+function refreshDetailDropdowns() {
+  document.querySelectorAll('[id^="det-"]').forEach(box => { if (examFindingDef(box.id.slice(4))) updateDetailDropdown(box.id.slice(4)); });
+}
+
 function buildModuleHTML(moduleKey, title, sectionDefs) {
   let html = `<div class="section">
     <div class="section-header open" onclick="toggleSection(this)">
@@ -6018,9 +6091,12 @@ function buildModuleHTML(moduleKey, title, sectionDefs) {
     <div class="section-body open">
     <div style="font-size:16px;color:var(--text3);margin-bottom:10px;">Normal by default. Tap to cycle: ABNORMAL (orange) then OMIT (strikethrough).</div>`;
   sectionDefs.forEach(s => {
-    html += `<div class="exam-findings-sub"><div class="sub-label">${s.title}</div>`;
+    html += `<div class="exam-findings-sub"${sectionOnlyAttr(window.examData[moduleKey][s.key])}><div class="sub-label">${s.title}</div>`;
     window.examData[moduleKey][s.key].forEach(f => {
-      if (f.type === 'chip-list') {
+      const only = f.only ? ` data-only="${f.only}"` : '';
+      if (f.type === 'detail-dropdown') {
+        html += detailDropdownHTML(f);
+      } else if (f.type === 'chip-list') {
         // Tap-to-toggle chip multi-select
         examFindings[f.id] = '';
         html += `<div class="field-group" style="margin-bottom:10px;">
@@ -6047,7 +6123,7 @@ function buildModuleHTML(moduleKey, title, sectionDefs) {
       } else {
         // Normal toggle field (f.omit: left out of the note until tapped)
         examFindings[f.id] = f.omit ? 'omit' : 'normal';
-        html += `<div class="finding-item${f.omit ? ' omit' : ''}" id="efi-${f.id}" onclick="toggleExamFindingData('${moduleKey}','${s.key}','${f.id}',this)">
+        html += `<div class="finding-item${f.omit ? ' omit' : ''}" id="efi-${f.id}"${only} onclick="toggleExamFindingData('${moduleKey}','${s.key}','${f.id}',this)">
           <div class="fi-dot"></div>
           <div class="fi-text" id="efit-${f.id}">${f.normal}</div>
         </div>`;
@@ -6426,9 +6502,11 @@ function buildTraumaModule(container) {
     ],
     genitourinary: [
       {id:'tr_meatus', normal:'No blood at the urethral meatus', abnormal:'Blood at the urethral meatus, urethral injury suspected, avoid urethral catheterisation until assessed'},
-      {id:'tr_perineum', normal:'No perineal or scrotal bruising or swelling', abnormal:'Perineal or scrotal bruising or swelling at ___'},
-      {id:'tr_pr', omit:true, normal:'Rectal examination: normal anal tone, no blood, prostate not high-riding', abnormal:'Rectal examination abnormal: ___ (reduced tone / blood / high-riding prostate)'},
-      {id:'tr_pv', omit:true, normal:'Vaginal examination: no blood or laceration', abnormal:'Vaginal examination: blood or laceration present'}
+      {id:'tr_perineum', normal:'No perineal bruising or swelling', abnormal:'Perineal bruising or swelling at ___'},
+      {id:'tr_scrotum', only:'M', normal:'No scrotal bruising or swelling', abnormal:'Scrotal bruising or swelling'},
+      {id:'tr_pr', omit:true, normal:'Rectal examination: normal anal tone, no blood', abnormal:'Rectal examination abnormal: ___ (reduced tone / blood)'},
+      {id:'tr_prostate', only:'M', omit:true, normal:'Prostate not high-riding', abnormal:'High-riding prostate, urethral injury suspected'},
+      {id:'tr_pv', only:'F', omit:true, normal:'Vaginal examination: no blood or laceration', abnormal:'Vaginal examination: blood or laceration present'}
     ],
     skin: [
       {id:'tr_lacerations', normal:'No lacerations requiring closure', abnormal:'Laceration(s) at ___ requiring closure'},
@@ -6445,7 +6523,7 @@ function buildTraumaModule(container) {
     {key:'chest',title:'Chest / Chest Wall'},
     {key:'cardiac',title:'Cardiovascular'},
     {key:'abdomen',title:'Abdomen / Pelvis'},
-    {key:'genitourinary',title:'Genitourinary / Perineum (rectal and vaginal exams omitted until tapped)'},
+    {key:'genitourinary',title:'Genitourinary / Perineum (rectal, prostate and vaginal exams omitted until tapped)'},
     {key:'back',title:'Back / T-Spine / L-Spine'},
     {key:'extremities',title:'Extremities'},
     {key:'neuro',title:'Neurological'},
@@ -6480,10 +6558,10 @@ function buildTraumaModule(container) {
     <div style="font-size:16px;color:var(--text3);margin-bottom:10px;">Normal by default. Tap to cycle: ABNORMAL (orange) then OMIT (strikethrough).</div>`;
 
   secs.forEach(s => {
-    html += `<div class="exam-findings-sub"><div class="sub-label">${s.title}</div>`;
+    html += `<div class="exam-findings-sub"${sectionOnlyAttr(window.examData.trauma[s.key])}><div class="sub-label">${s.title}</div>`;
     window.examData.trauma[s.key].forEach(f => {
       examFindings[f.id] = f.omit ? 'omit' : 'normal';
-      html += `<div class="finding-item${f.omit ? ' omit' : ''}" id="efi-${f.id}" onclick="toggleExamFindingData('trauma','${s.key}','${f.id}',this)">
+      html += `<div class="finding-item${f.omit ? ' omit' : ''}" id="efi-${f.id}"${f.only ? ` data-only="${f.only}"` : ''} onclick="toggleExamFindingData('trauma','${s.key}','${f.id}',this)">
         <div class="fi-dot"></div>
         <div class="fi-text" id="efit-${f.id}">${f.normal}</div>
       </div>`;
@@ -6576,11 +6654,11 @@ function buildUroModule(container) {
     ],
     genitourinary: [
       {id:'uro_ext_genitalia', normal:'External genitalia normal in appearance, no discharge', abnormal:'Genital abnormality: ___'},
-      {id:'uro_scrotal', normal:'No scrotal swelling, tenderness, or erythema', abnormal:'Scrotal tenderness or swelling present - torsion excluded?'},
-      {id:'uro_cremasteric', normal:'Cremasteric reflex present bilaterally', abnormal:'Cremasteric reflex absent on ___, testicular torsion?'}
+      {id:'uro_scrotal', only:'M', normal:'No scrotal swelling, tenderness, or erythema', abnormal:'Scrotal tenderness or swelling present - torsion excluded?'},
+      {id:'uro_cremasteric', only:'M', normal:'Cremasteric reflex present bilaterally', abnormal:'Cremasteric reflex absent on ___, testicular torsion?'}
     ],
     rectal: [
-      {id:'uro_prostate', normal:'Prostate exam deferred or normal size, non-tender', abnormal:'Prostate tender or enlarged on exam'}
+      {id:'uro_prostate', only:'M', normal:'Prostate exam deferred or normal size, non-tender', abnormal:'Prostate tender or enlarged on exam'}
     ],
     skin: [
       {id:'uro_diaphor', normal:'No diaphoresis or pallor', abnormal:'Diaphoresis or pallor present'}
@@ -7439,6 +7517,10 @@ function buildJointPainModule(container) {
 
 // --- GI BLEEDING ---
 // --- DIZZINESS / VERTIGO ---
+const EAR_FINDINGS = ['wax impaction', 'otitis externa (canal oedema or discharge)', 'vesicles in the canal or on the pinna',
+  'middle ear effusion', 'red, bulging tympanic membrane', 'blistering of the tympanic membrane (consistent with bullous myringitis)',
+  'tympanic membrane perforation', 'haemotympanum'];
+
 function buildDizzinessModule(container) {
   window.examData = window.examData || {};
   window.examData.dizziness = {
@@ -7446,7 +7528,10 @@ function buildDizzinessModule(container) {
       {id:'diz_gen', normal:'Alert, oriented, comfortable at rest', abnormal:'Unwell, nauseated or vomiting, unable to sit up without symptoms'}
     ],
     heent: [
-      {id:'diz_ears', normal:'Tympanic membranes normal bilaterally, no vesicles in the ear canals', abnormal:'Ear abnormality: ___ (vesicles / effusion / perforation / wax)'},
+      {id:'diz_ear_r', type:'multi-dropdown', label:'Right ear', options:EAR_FINDINGS, emptyNormal:true, normal:'Right ear: canal and tympanic membrane normal',
+        pair:'ears', pairNormal:'Tympanic membranes normal bilaterally, no vesicles in the ear canals'},
+      {id:'diz_ear_l', type:'multi-dropdown', label:'Left ear', options:EAR_FINDINGS, emptyNormal:true, normal:'Left ear: canal and tympanic membrane normal',
+        pair:'ears', pairNormal:'Tympanic membranes normal bilaterally, no vesicles in the ear canals'},
       {id:'diz_hearing', normal:'Hearing grossly equal bilaterally', abnormal:'Reduced hearing on the ___'}
     ],
     cardiac: [
@@ -7508,7 +7593,11 @@ function buildRectalModule(container) {
       {id:'rp_mass', normal:'No palpable abdominal mass', abnormal:'Palpable abdominal mass at ___'}
     ],
     perianal: [
-      {id:'rp_ext_haem', normal:'No thrombosed external haemorrhoid', abnormal:"Thrombosed external haemorrhoid at ___ o'clock"},
+      {id:'rp_ext_haem', type:'detail-dropdown', label:'External haemorrhoid',
+        options:[['none', 'No external haemorrhoid'], ['not thrombosed', 'Present, not thrombosed'], ['thrombosed', 'Present, thrombosed']],
+        text:{none:'No external haemorrhoid', 'not thrombosed':'External haemorrhoid present, not thrombosed', thrombosed:'External haemorrhoid present, thrombosed'},
+        withDetails:['not thrombosed', 'thrombosed'],
+        details:[{key:'size', label:'Size', placeholder:'e.g. 1.5 cm'}, {key:'loc', label:"Location (o'clock)", placeholder:'e.g. 7'}]},
       {id:'rp_int_haem', normal:'No prolapsed internal haemorrhoids', abnormal:"Prolapsed internal haemorrhoids at ___ o'clock"},
       {id:'rp_prolapse', type:'dropdown', label:'Prolapse', options:['reducible', 'irreducible', 'strangulated (dusky, oedematous, very tender)']},
       {id:'rp_fissure', normal:'No anal fissure', abnormal:'Anal fissure present'},
@@ -7586,6 +7675,9 @@ function buildGIBleedModule(container) {
 }
 
 // --- ABSCESS / SKIN INFECTION ---
+const ABSCESS_SEX = {'right labium':'F', 'left labium':'F', scrotum:'M'};
+const abscessOnly = loc => ABSCESS_SEX[loc] ? ` data-only="${ABSCESS_SEX[loc]}"` : '';
+
 const ABSCESS_LOCATIONS = [
   {title:'Head and Trunk', locations:[
     'scalp','face','neck','chest wall','right breast','left breast',
@@ -7624,7 +7716,7 @@ function buildAbscessModule(container) {
   ABSCESS_LOCATIONS.forEach(group => {
     html += `<div class="exam-findings-sub"><div class="sub-label">${group.title}</div><div class="chip-list">`;
     group.locations.forEach(loc => {
-      html += `<div class="chip" data-value="${loc}" onclick="toggleAbscessLocation(this)">${capitalizeFirst(loc)}</div>`;
+      html += `<div class="chip" data-value="${loc}"${abscessOnly(loc)} onclick="toggleAbscessLocation(this)">${capitalizeFirst(loc)}</div>`;
     });
     html += `</div></div>`;
   });
@@ -7650,7 +7742,7 @@ function abscessCardHTML(loc) {
       <label>${label}</label>
       <input type="number" min="0" step="0.1" inputmode="decimal" data-field="${field}" oninput="updateAbscessValue(this)">
     </div>`;
-  let html = `<div class="abscess-card" data-loc="${loc}">
+  let html = `<div class="abscess-card" data-loc="${loc}"${abscessOnly(loc)}>
     <div class="sub-label">${capitalizeFirst(loc)}</div>
     <div class="vitals-grid">
       ${numberInput('length', 'Length (cm)')}
@@ -7687,7 +7779,7 @@ function chooseAbscessOption(el) {
 }
 
 function generateAbscessOutput() {
-  const lines = Object.entries(abscessState).map(([loc, a]) => {
+  const lines = Object.entries(abscessState).filter(([loc]) => sexAllows(ABSCESS_SEX[loc])).map(([loc, a]) => {
     let line = `Abscess of the ${loc}`;
     const size = [a.length, a.width].filter(Boolean).join(' x ');
     if (size) line += ` measuring ${size} cm`;
