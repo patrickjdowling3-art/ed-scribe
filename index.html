@@ -988,6 +988,8 @@
           <option value="abscess">Abscess / Skin Infection</option>
           <option value="gi_bleed">GI Bleeding</option>
           <option value="rectal_pain">Haemorrhoids / Rectal Pain</option>
+          <option value="dental">Dental Pain (± Facial Swelling)</option>
+          <option value="facial_swelling">Facial Swelling (Non-Dental)</option>
           <option value="urti">Cold / Flu / URTI</option>
           <option value="nvd">Nausea / Vomiting / Diarrhoea</option>
           <option value="joint_pain">Joint Pain / Arthritis</option>
@@ -1385,7 +1387,7 @@ const ROS_SYSTEMS = {
   },
   ent: {
     label: 'ENT',
-    findings: ['sore throat','nasal congestion','rhinorrhoea','ear pain','hearing loss','tinnitus','epistaxis','hoarseness','dysphagia','odynophagia','mouth sores','dental pain','facial pain or pressure','throat tightness','ear fullness']
+    findings: ['sore throat','nasal congestion','rhinorrhoea','ear pain','hearing loss','tinnitus','epistaxis','hoarseness','dysphagia','odynophagia','mouth sores','dental pain','facial pain or pressure','throat tightness','ear fullness','facial swelling','difficulty opening the mouth']
   },
   cardiovascular: {
     label: 'Cardiovascular',
@@ -1450,7 +1452,7 @@ const ROS_SYSTEMS = {
       'vomiting': {
         type: 'mixed',
         fields: [
-          {name: 'character of vomitus', type: 'chips', options: ['clear','yellow','brown','bright red streaks','bright red clots','coffee ground']}
+          {name: 'character of vomitus', type: 'chips', options: ['clear','yellow','bilious','brown','bright red streaks','bright red clots','coffee ground']}
         ]
       },
       'diarrhoea': {
@@ -1752,6 +1754,21 @@ const COMPLAINT_ROS = {
     constitutional: ['fever','unintentional weight loss'],
     gu: ['difficulty voiding'],
     heme: ['fatigue or pallor']
+  }),
+  dental: rosGroup({
+    ent: ['facial swelling','difficulty opening the mouth','dysphagia','odynophagia','hoarseness','throat tightness','sore throat','ear pain'],
+    respiratory: ['shortness of breath','stridor'],
+    constitutional: ['fever','chills','rigors'],
+    neuro: ['headache'],
+    eyes: ['visual changes']
+  }),
+  facial_swelling: rosGroup({
+    ent: ['dental pain','facial pain or pressure','difficulty opening the mouth','dysphagia','throat tightness','hoarseness','sore throat','ear pain'],
+    respiratory: ['shortness of breath','wheezing','stridor'],
+    skin: ['pruritus or itching','urticaria or hives','rash'],
+    eyes: ['visual changes','eye pain'],
+    constitutional: ['fever'],
+    neuro: ['headache']
   })
 };
 
@@ -3111,6 +3128,40 @@ const COMPLAINT_HPI = {
         say:{No:'Not pregnant or recently given birth.', Pregnant:'Currently pregnant.', 'Recently given birth':'Recently given birth.'}}
     ]
   },
+  // Swelling, swallowing, breathing and fever are asked in the pertinent ROS rows, which feed the HPI sentence
+  dental: {
+    noun: 'dental pain', severity: true,
+    worse: ['Hot food or drinks', 'Cold food or drinks', 'Biting or chewing', 'Lying down'],
+    better: ['Analgesia', 'Cold compress=a cold compress'],
+    preRx: ['Paracetamol', 'Ibuprofen', 'Opioid=an opioid', 'Clove oil or gel=clove oil or a numbing gel'],
+    inv: ['Dental X-ray=a dental X-ray', 'OPG=an OPG'],
+    items: [
+      {key:'character', label:'Character', type:'multi', other:true, early:true, lead:'Pain is',
+        options:['Throbbing', 'Sharp', 'Dull', 'Constant', 'Comes and goes']},
+      yesNo('dental_work', 'Recent dental work or extraction', 'No recent dental work or extraction.', 'Recent dental work or extraction.'),
+      yesNo('dental_abx', 'Antibiotics already started', 'Not yet started on antibiotics.', 'Already started on antibiotics.'),
+      {key:'dentist', label:'Regular dentist', type:'single', options:['Yes', 'No', 'Cannot get an appointment'],
+        say:{Yes:'Has a regular dentist.', No:'No regular dentist.', 'Cannot get an appointment':'Unable to get a dental appointment.'}}
+    ]
+  },
+  // Eye symptoms, fever and dental pain are asked in the pertinent ROS rows
+  facial_swelling: {
+    noun: 'facial swelling', severity: false,
+    worse: ['Lying down', 'Touch'],
+    better: ['Antihistamine=an antihistamine', 'Cold compress=a cold compress'],
+    preRx: ['Antihistamine=an antihistamine', 'Steroid=a steroid', 'Adrenaline autoinjector=an adrenaline autoinjector', 'Antibiotics'],
+    items: [
+      {key:'swell_side', label:'Side', type:'single', early:true, options:['Right', 'Left', 'Both sides'],
+        say:{Right:'Swelling is on the right side.', Left:'Swelling is on the left side.', 'Both sides':'Swelling is on both sides.'}},
+      {key:'swell_where', label:'Where', type:'multi', early:true, lead:'Affects the',
+        options:['Lips', 'Tongue', 'Around the eye=area around the eye', 'Cheek', 'Jaw', 'Under the jaw=area under the jaw', 'In front of the ear=area in front of the ear']},
+      {key:'swell_feel', label:'Feels', type:'single', lead:'Swelling is', options:['Itchy', 'Painful', 'Both=itchy and painful', 'Neither=neither itchy nor painful']},
+      {key:'swell_trigger', label:'Possible trigger', type:'multi', say:{None:'No clear trigger.'}, lead:'Possibly triggered by',
+        options:['Insect bite=an insect bite', 'Food', 'New medicine=a new medicine', 'ACE inhibitor=an ACE inhibitor', 'Injury=an injury', 'None']},
+      yesNo('fh_angio', 'Family history of angioedema', 'No family history of angioedema.', 'Family history of angioedema.'),
+      yesNo('eating_swell', 'Swelling when eating', 'No swelling when eating.', 'Swelling worse when eating.')
+    ]
+  },
   urti: {
     noun: 'cold and flu symptoms', severity: false,
     preRx: ['Paracetamol', 'Ibuprofen', 'Decongestant=a decongestant', 'Antibiotics'],
@@ -3438,7 +3489,11 @@ const HPI_ROS_COVERS = {
     [['prolapse'], ['perianal swelling or lump']],
     [['straining'], ['constipation']]
   ],
-  abscess: [[['abscess_risk=IV drug use'], ['substance use concerns']]]
+  abscess: [[['abscess_risk=IV drug use'], ['substance use concerns']]],
+  facial_swelling: [
+    [['swell_feel=Itchy', 'swell_feel=Both', 'swell_feel=Neither'], ['pruritus or itching']],
+    [['swell_feel=Painful', 'swell_feel=Both', 'swell_feel=Neither'], ['facial pain or pressure']]
+  ]
 };
 
 function hpiConditionMet(condition) {
@@ -4229,7 +4284,9 @@ const EXAM_SLOTS = {
     ['anterior','Eye (Anterior Chamber)'], ['pupils','Eye (Pupils)'], ['eom','Eye (Extraocular Movements)'],
     ['iop','Eye (Intraocular Pressure)'], ['vision','Eye (Visual Acuity / Fields)'], ['slit','Eye (Slit Lamp)']]},
   neck_pain: {neck: [['inspection','Neck (Inspection / Palpation)'], ['rom','Neck (Range of Motion)'],
-    ['vascular','Neck (Vascular)'], ['lymph','Neck (Lymph Nodes)']]}
+    ['vascular','Neck (Vascular)'], ['lymph','Neck (Lymph Nodes)']]},
+  dental: {heent: [['airway','Airway'], ['dentition','Dentition'], ['oral','Gums and Oral Cavity'], ['bimanual','Bimanual Palpation'], ['face','Face']]},
+  facial_swelling: {heent: [['airway','Airway'], ['face','Face'], ['eye','Eyes'], ['salivary','Salivary Glands'], ['sinus_teeth','Sinuses and Teeth']]}
 };
 // Per-complaint exceptions to EXAM_GATES (null: the complaint's own note builder prints it)
 const EXAM_GATE_OVERRIDES = {
@@ -4335,7 +4392,9 @@ function loadComplaintModule() {
     abscess: ['general','skin'],
     gi_bleed: ['general','heent','abdomen','skin'],
     dizziness: ['general','heent','cardiac','neurological'],
-    rectal_pain: ['general','abdomen']
+    rectal_pain: ['general','abdomen'],
+    dental: ['general','heent','neck'],
+    facial_swelling: ['general','heent','neck','skin','neurological']
   };
   
   // Enable the relevant sections for this complaint
@@ -4371,7 +4430,9 @@ function loadComplaintModule() {
     abscess: buildAbscessModule,
     gi_bleed: buildGIBleedModule,
     dizziness: buildDizzinessModule,
-    rectal_pain: buildRectalModule
+    rectal_pain: buildRectalModule,
+    dental: buildDentalModule,
+    facial_swelling: buildFacialSwellingModule
   };
   if (modules[val]) modules[val](container);
   // Every section the complaint shows starts with its toggle on
@@ -5105,6 +5166,161 @@ const DECISION_TOOLS = {
       ['exam','High-risk examination features<br><small>Pulse deficit, systolic BP differential, focal neurological deficit with pain, new aortic regurgitation murmur with pain, hypotension or shock</small>','high-risk examination features',1]
     ],
     result: score => `${score} (${score === 0 ? 'low' : score === 1 ? 'intermediate' : 'high'} risk)`
+  },
+  // Rules (no points): the result reads which criteria are met
+  cchr: {
+    title:'Canadian CT Head Rule', noteLabel:'Canadian CT Head Rule',
+    hint:'For minor head injury within 24 hours: GCS 13–15 with witnessed loss of consciousness, amnesia or disorientation. Not for: age under 16, anticoagulation or bleeding disorder, seizure after the injury, obvious open skull fracture.',
+    fields:[['age','Age','years','age']],
+    criteria:[
+      ['gcs2h','GCS below 15 at 2 hours after injury','GCS below 15 at 2 hours',0],
+      ['open_fx','Suspected open or depressed skull fracture','suspected open or depressed skull fracture',0],
+      ['basal_fx','Any sign of basal skull fracture<br><small>Haemotympanum, raccoon eyes, Battle sign, CSF otorrhoea or rhinorrhoea</small>','sign of basal skull fracture',0],
+      ['vomiting','Vomiting, 2 or more episodes','vomiting 2 or more episodes',0],
+      ['amnesia','Retrograde amnesia to the event of 30 minutes or more','retrograde amnesia of 30 minutes or more',0],
+      ['mechanism','Dangerous mechanism<br><small>Pedestrian struck by a vehicle, ejected from a vehicle, fall from more than 3 feet (1 m) or 5 stairs</small>','dangerous mechanism',0]
+    ],
+    result: (score, v) => ['gcs2h','open_fx','basal_fx','vomiting'].some(c => v.met.has(c)) || v.age >= 65
+      ? 'high risk for neurosurgical intervention, CT head indicated'
+      : v.met.has('amnesia') || v.met.has('mechanism') ? 'medium risk for brain injury on CT, CT head indicated'
+      : 'low risk, CT head not indicated by the rule'
+  },
+  ccsr: {
+    title:'Canadian C-Spine Rule', noteLabel:'Canadian C-Spine Rule',
+    hint:'For alert (GCS 15), stable trauma patients. Not for: age under 16, known vertebral disease or previous neck surgery, acute paralysis, pregnancy, injury more than 48 hours ago.',
+    fields:[['age','Age','years','age']],
+    criteria:[
+      ['mechanism','High risk: dangerous mechanism<br><small>Fall from 3 feet (1 m) or 5 stairs, axial load to the head (e.g. diving), high-speed collision (over 100 km/h), rollover or ejection, motorised recreational vehicle, bicycle collision</small>','dangerous mechanism',0],
+      ['paraesthesia','High risk: paraesthesias in the extremities','paraesthesias in the extremities',0],
+      ['rear_end','Low risk: simple rear-end collision<br><small>Not: pushed into oncoming traffic, hit by a bus or large truck, rollover, hit by a high-speed vehicle</small>','simple rear-end collision',0],
+      ['sitting','Low risk: sitting position in the ED','sitting position in the ED',0],
+      ['ambulatory','Low risk: ambulatory at any time','ambulatory at any time',0],
+      ['delayed','Low risk: delayed onset of neck pain','delayed onset of neck pain',0],
+      ['no_midline','Low risk: no midline cervical spine tenderness','no midline cervical spine tenderness',0]
+    ],
+    choices:[
+      ['rotation','Active neck rotation 45° left and right',[['able','Able',0],['unable','Unable',0]],
+        {optional:true, hint:'Assess only when there is no high-risk factor and at least one low-risk factor.'}]
+    ],
+    result: (score, v) => {
+      if (v.age >= 65 || v.met.has('mechanism') || v.met.has('paraesthesia')) return 'imaging indicated (high-risk factor present)';
+      if (!['rear_end','sitting','ambulatory','delayed','no_midline'].some(c => v.met.has(c))) return 'imaging indicated (no low-risk factor allowing range of motion assessment)';
+      if (v.choice.rotation === 'unable') return 'imaging indicated (unable to actively rotate the neck 45° left and right)';
+      if (v.choice.rotation === 'able') return 'no imaging indicated by the rule';
+      return 'incomplete, neck rotation not assessed';
+    }
+  },
+  nexus: {
+    title:'NEXUS Criteria for C-Spine Imaging', noteLabel:'NEXUS criteria',
+    criteria:[
+      ['midline','Posterior midline cervical spine tenderness','posterior midline cervical spine tenderness',0],
+      ['neuro','Focal neurological deficit','focal neurological deficit',0],
+      ['alertness','Altered level of alertness','altered level of alertness',0],
+      ['intoxication','Evidence of intoxication','evidence of intoxication',0],
+      ['distracting','Painful distracting injury','painful distracting injury',0]
+    ],
+    result: (score, v) => v.met.size ? 'imaging indicated' : 'low risk, no imaging indicated by the criteria'
+  },
+  ottawa_ankle: {
+    title:'Ottawa Ankle Rule', noteLabel:'Ottawa Ankle Rule',
+    hint:'For acute ankle or midfoot injury in adults.',
+    criteria:[
+      ['malleolar_pain','Pain in the malleolar zone','pain in the malleolar zone',0],
+      ['lat_mall','Bone tenderness at the posterior edge or tip of the lateral malleolus','lateral malleolus bone tenderness',0],
+      ['med_mall','Bone tenderness at the posterior edge or tip of the medial malleolus','medial malleolus bone tenderness',0],
+      ['midfoot_pain','Pain in the midfoot zone','pain in the midfoot zone',0],
+      ['fifth_mt','Bone tenderness at the base of the 5th metatarsal','5th metatarsal base tenderness',0],
+      ['navicular','Bone tenderness at the navicular','navicular tenderness',0],
+      ['weight_bearing','Unable to bear weight both immediately and in the ED (4 steps)','unable to bear weight (4 steps)',0]
+    ],
+    result: (score, v) => {
+      const wb = v.met.has('weight_bearing');
+      const malleolar = v.met.has('lat_mall') || v.met.has('med_mall'), midfoot = v.met.has('fifth_mt') || v.met.has('navicular');
+      const ankle = malleolar || (v.met.has('malleolar_pain') && wb);
+      const foot = midfoot || (v.met.has('midfoot_pain') && wb);
+      return ankle && foot ? 'ankle and foot X-rays indicated' : ankle ? 'ankle X-ray indicated' : foot ? 'foot X-ray indicated' : 'no X-ray indicated by the rule';
+    }
+  },
+  ottawa_knee: {
+    title:'Ottawa Knee Rule', noteLabel:'Ottawa Knee Rule',
+    hint:'For acute knee injury in adults.',
+    fields:[['age','Age','years','age']],
+    criteria:[
+      ['patella','Isolated tenderness of the patella (no other bone tenderness of the knee)','isolated patellar tenderness',0],
+      ['fibula','Tenderness at the head of the fibula','fibular head tenderness',0],
+      ['flexion','Unable to flex the knee to 90°','unable to flex to 90°',0],
+      ['weight_bearing','Unable to bear weight both immediately and in the ED (4 steps, limping is okay)','unable to bear weight (4 steps)',0]
+    ],
+    result: (score, v) => v.age >= 55 || v.met.size ? 'knee X-ray indicated' : 'no X-ray indicated by the rule'
+  },
+  ottawa_sah: {
+    title:'Ottawa Subarachnoid Haemorrhage (SAH) Rule', noteLabel:'Ottawa SAH Rule',
+    hint:'For alert patients aged 15 or over with a new, severe, non-traumatic headache peaking within 1 hour. Not for: new neurological deficit, previous aneurysm, SAH or brain tumour, recurrent similar headaches.',
+    fields:[['age','Age','years','age']],
+    criteria:[
+      ['neck','Neck pain or stiffness','neck pain or stiffness',0],
+      ['loc','Witnessed loss of consciousness','witnessed loss of consciousness',0],
+      ['exertion','Onset during exertion','onset during exertion',0],
+      ['thunderclap','Thunderclap headache (instantly peaking pain)','thunderclap headache',0],
+      ['flexion','Limited neck flexion on examination','limited neck flexion on examination',0]
+    ],
+    result: (score, v) => v.age >= 40 || v.met.size ? 'SAH not ruled out, further investigation needed' : 'no criteria met, SAH can be ruled out by the rule'
+  },
+  alvarado: {
+    title:'Alvarado Score for Acute Appendicitis', noteLabel:'Alvarado score', showPoints:true, sex:true,
+    hint:'Risk bands as on MDCalc (Coleman 2018): lowest risk ≤1 in men or ≤2 in women; highest risk ≥9 in men or ≥10 in women. ACEP: not enough evidence in adults to skip imaging on the score alone.',
+    criteria:[
+      ['migration','Migration of pain to the right iliac fossa','migration to RIF',1],
+      ['anorexia','Anorexia','anorexia',1],
+      ['nausea','Nausea or vomiting','nausea or vomiting',1],
+      ['rif_tender','Right iliac fossa tenderness','RIF tenderness',2],
+      ['rebound','Rebound tenderness','rebound tenderness',1],
+      ['temp','Temperature 37.3 °C or above','temperature ≥37.3 °C',1],
+      ['wcc','White cell count above 10 × 10⁹/L','WCC >10',2],
+      ['neutrophils','Neutrophils above 75%','neutrophils >75%',1]
+    ],
+    result: (score, v) => {
+      const [low, high] = v.sex === 'female' ? [2, 10] : [1, 9];
+      return `${score}/10 (${score <= low ? 'low risk, consider other diagnoses' : score >= high ? 'high risk, consider treatment without CT' : 'intermediate risk'})`;
+    }
+  },
+  centor: {
+    title:'Centor Score (McIsaac) for Strep Pharyngitis', noteLabel:'Centor score (McIsaac)', showPoints:true,
+    fields:[['age','Age','years','age']],
+    criteria:[
+      ['temp','Temperature above 38 °C','temperature >38 °C',1],
+      ['no_cough','Cough absent','no cough',1],
+      ['nodes','Tender or swollen anterior cervical nodes','tender or swollen anterior cervical nodes',1],
+      ['tonsils','Tonsillar swelling or exudate','tonsillar swelling or exudate',1]
+    ],
+    score: v => (v.age >= 3 && v.age <= 14 ? 1 : v.age >= 45 ? -1 : 0),
+    result: score => `${score} (${score <= 1 ? 'no throat swab or antibiotic needed' : score <= 3 ? 'consider rapid strep test or throat culture' : 'consider rapid strep test or throat culture, or an empirical antibiotic'})`
+  },
+  feverpain: {
+    title:'FeverPAIN Score for Strep Pharyngitis', noteLabel:'FeverPAIN score', showPoints:true,
+    criteria:[
+      ['fever','Fever in past 24 hours','fever in past 24 hours',1],
+      ['purulence','Purulent tonsils','purulent tonsils',1],
+      ['attend','Symptom onset ≤3 days','symptom onset ≤3 days',1],
+      ['tonsils','Severe tonsil inflammation','severe tonsil inflammation',1],
+      ['no_coryza','Absence of cough or coryza','absence of cough or coryza',1]
+    ],
+    result: score => `${score}/5 (${score <= 1 ? 'no antibiotic' : score <= 3 ? 'consider no antibiotic or a back-up antibiotic prescription' : 'consider an immediate or back-up antibiotic prescription'})`
+  },
+  curb65: {
+    title:'CURB-65 Score for Pneumonia Severity', noteLabel:'CURB-65', showPoints:true,
+    fields:[['age','Age','years','age'],['rr','RR','breaths/min','rr'],['sbp','SBP','mmHg','sbp'],['dbp','DBP','mmHg','dbp']],
+    criteria:[
+      ['confusion','Confusion (new disorientation in person, place or time)','confusion',1]
+    ],
+    choices:[
+      ['urea','Urea',[['high','>7 mmol/L',1],['normal','≤7 mmol/L',0],['not_done','Not done',0]],
+        {hint:'Not done scores CRB-65.'}]
+    ],
+    score: v => (v.age >= 65 ? 1 : 0) + (v.rr >= 30 ? 1 : 0) + (v.sbp < 90 || v.dbp <= 60 ? 1 : 0),
+    result: (score, v) => v.choice.urea === 'not_done'
+      ? `${score} (CRB-65, urea not done: ${score === 0 ? 'low risk, consider home-based treatment' : score <= 2 ? 'intermediate risk, consider hospital assessment' : 'high risk, urgent hospital admission'})`
+      : `${score} (${score <= 1 ? 'low severity, consider home-based treatment' : score === 2 ? 'moderate severity, consider hospital-based treatment' : 'high severity, manage as severe pneumonia, consider critical care'})`
   }
 };
 
@@ -5122,7 +5338,13 @@ function below(value, bands) {
 const MODULE_TOOLS = {
   dvt: ['wells_dvt','wells_pe','perc'],
   chest_pain: ['heart','heart_pathway','edacs','vancouver','addrs','wells_pe','perc','wells_dvt'],
-  sob: ['wells_dvt','wells_pe','perc'],
+  sob: ['wells_dvt','wells_pe','perc','curb65'],
+  trauma: ['cchr','ccsr','nexus'],
+  neck_pain: ['ccsr','nexus'],
+  joint_pain: ['ottawa_ankle','ottawa_knee'],
+  headache: ['ottawa_sah'],
+  abdo_pain: ['alvarado'],
+  urti: ['centor','feverpain','curb65'],
   syncope: ['boston','sfsr','csrs','egsys','oesil'],
   gi_bleed: ['gblatchford','oakland','aims65']
 };
@@ -5146,7 +5368,7 @@ function buildDecisionTools(moduleKey, container) {
     toolState[key] = {on:false, met:new Set(), values:{}, sex:'', choices:{}};
     html += `<div class="tool-card" data-tool="${key}">
       <div class="tool-head"><span>${tool.title}</span><div class="toggle" onclick="toggleDecisionTool('${key}',this)"></div></div>
-      <div class="tool-body" style="display:none;">`;
+      <div class="tool-body" style="display:none;">${tool.hint ? `<div class="tool-hint">${tool.hint}</div>` : ''}`;
     if (tool.fields) {
       html += `<div class="vitals-grid">`;
       tool.fields.forEach(([field, label, unit]) => {
@@ -5216,7 +5438,9 @@ function prefillTool(key) {
   const sources = {
     age: document.getElementById('pt-age-num').value,
     hr: document.getElementById('v-hr').value,
-    sbp: document.getElementById('v-bp').value.split('/')[0]
+    sbp: document.getElementById('v-bp').value.split('/')[0],
+    dbp: document.getElementById('v-bp').value.split('/')[1] || '',
+    rr: document.getElementById('v-rr').value
   };
   (tool.fields || []).forEach(([field, , , source]) => {
     const value = source ? sources[source].trim() : '';
@@ -5388,7 +5612,7 @@ function generateOutput() {
     const normal = [];
     
     active.forEach(f => {
-      if (f.type === 'dropdown' || f.type === 'multi-dropdown' || f.type === 'detail-dropdown') {
+      if (f.type === 'dropdown' || f.type === 'multi-dropdown' || f.type === 'detail-dropdown' || f.type === 'tooth') {
         // Dropdown field - value stored directly in examFindings; f.emptyNormal prints the normal text when nothing is chosen
         const val = examFindings[f.id];
         if (val) dropdownValues.push(val);
@@ -5667,7 +5891,7 @@ function generateOutput() {
   if (liverText) output += 'Stigmata of Chronic Liver Disease: ' + liverText + '\n';
 
   // Airway / Angioedema (anaphylaxis module)
-  const airwayText = moduleSection('airway');
+  const airwayText = examGateOf(complaint, 'airway') === 'heent' ? null : moduleSection('airway');
   if (airwayText) output += 'Airway / Angioedema: ' + airwayText + '\n';
 
   // NVD module — vomiting, diarrhoea, hydration
@@ -5776,7 +6000,9 @@ function getComplaintLabel(key) {
     abscess:'Abscess / Skin Infection',
     gi_bleed:'GI Bleeding',
     dizziness:'Dizziness / Vertigo',
-    rectal_pain:'Haemorrhoids / Rectal Pain'
+    rectal_pain:'Haemorrhoids / Rectal Pain',
+    dental:'Dental Pain (± Facial Swelling)',
+    facial_swelling:'Facial Swelling (Non-Dental)'
   };
   return map[key] || key;
 }
@@ -5805,10 +6031,13 @@ function getSynthesisText(complaint) {
   const used = key => toolState[key] && toolState[key].on;
   // "HEART score and EDACS documented above; no diaphoresis ..." for the tools switched on, else the text unchanged
   const CITE_NAMES = {heart:'HEART score', heart_pathway:'HEART Pathway', edacs:'EDACS', vancouver:'Vancouver Chest Pain Rule',
-    addrs:'ADD-RS', wells_pe:'Wells PE score', perc:'PERC score', wells_dvt:'Wells DVT score'};
-  const cite = (keys, text) => {
+    addrs:'ADD-RS', wells_pe:'Wells PE score', perc:'PERC score', wells_dvt:'Wells DVT score',
+    cchr:'Canadian CT Head Rule', ccsr:'Canadian C-Spine Rule', nexus:'NEXUS criteria', ottawa_sah:'Ottawa SAH Rule',
+    alvarado:'Alvarado score', curb65:'CURB-65'};
+  // cited: the wording used once a tool is cited ('' = the citation alone)
+  const cite = (keys, text, cited = text) => {
     const names = keys.filter(used).map(key => CITE_NAMES[key]);
-    return names.length ? `${joinAnd(names)} documented above; ${text[0].toLowerCase()}${text.slice(1)}` : text;
+    return !names.length ? text : cited ? `${joinAnd(names)} documented above; ${lowerFirst(cited)}` : `${joinAnd(names)} documented above.`;
   };
   const PE_TOOLS = ['wells_pe','perc','wells_dvt'];
   const synthMap = {
@@ -5826,7 +6055,7 @@ Abnormalities noted above addressed in MDM.`,
     abdo_pain: `Peritonitis: No involuntary guarding, no rebound, no board-like rigidity.
 AAA: No pulsatile abdominal mass, no epigastric bruit, no haemodynamic instability signs.
 Bowel obstruction: No distension, no tinkling bowel sounds.
-Appendicitis: No McBurney tenderness, no Rovsing or psoas signs.
+Appendicitis: ${cite(['alvarado'], 'No McBurney tenderness, no Rovsing or psoas signs.', 'No Rovsing or psoas signs.')}
 Cholecystitis: Murphy sign negative, no RUQ peritonism.
 Abnormalities noted above addressed in MDM.`,
     back_pain: `Cauda equina: Saddle sensation intact, no reduced anal tone, no urinary retention or incontinence.
@@ -5841,7 +6070,7 @@ Aortic dissection: No inter-arm BP difference, no pulse deficit, no focal neurol
 Neurological cause: No focal deficit, no signs of raised ICP, no seizure activity observed.
 Orthostatic: Documented in orthostatic assessment section above.
 Abnormalities noted above addressed in MDM.`,
-    headache: `Meningitis / SAH: No meningismus, Kernig and Brudzinski signs negative, no petechial rash.
+    headache: `Meningitis / SAH: ${cite(['ottawa_sah'], 'No meningismus, Kernig and Brudzinski signs negative, no petechial rash.', 'Negative Kernig and Brudzinski signs, no petechial rash.')}
 Raised ICP: No papilloedema, venous pulsations present, no focal neurological deficit.
 Temporal arteritis: Temporal arteries soft, non-tender, pulsatile bilaterally.
 Hypertensive emergency: Blood pressure documented in vitals; no hypertensive end-organ signs on exam.
@@ -5855,8 +6084,8 @@ Status epilepticus: No witnessed seizure activity, no post-ictal signs.
 Abnormalities noted above addressed in MDM.`,
     trauma: `Haemodynamic instability: Vital signs documented; no signs of haemorrhagic shock on exam.
 Tension pneumothorax: Trachea midline, no absent unilateral breath sounds, no tracheal deviation.
-Traumatic brain injury: GCS and orientation documented; no focal deficit, no Cushing triad.
-Cervical spine injury: C-spine assessment documented; clinical clearance criteria applied per protocol.
+Traumatic brain injury: ${cite(['cchr'], 'GCS and orientation documented; no focal deficit, no Cushing triad.')}
+Cervical spine injury: ${cite(['ccsr','nexus'], 'C-spine assessment documented; clinical clearance criteria applied per protocol.', '')}
 Intra-abdominal injury: No peritoneal signs, no flank ecchymosis (Grey Turner), no pelvic instability.
 Abnormalities noted above addressed in MDM.`,
     stroke: `Haemorrhagic transformation: BP documented in vitals; no Cushing triad signs on exam.
@@ -5890,7 +6119,7 @@ Temporal arteritis: No scalp tenderness, ESR/CRP addressed in MDM if indicated.
 Abnormalities noted above addressed in MDM.`,
     neck_pain: `Meningitis: No fever, no meningismus, Kernig and Brudzinski signs negative.
 Cervical myelopathy: No upper motor neuron signs, no clonus, Hoffmann absent, Lhermitte sign negative.
-Cervical spine fracture: No midline bony tenderness, no stepoff deformity, clinical clearance criteria met per protocol.
+Cervical spine fracture: ${cite(['ccsr','nexus'], 'No midline bony tenderness, no stepoff deformity, clinical clearance criteria met per protocol.', 'No stepoff deformity.')}
 Vertebral artery dissection: No focal neurological deficit, no ataxia, no posterior circulation signs.
 Epidural abscess: No fever, no focal neurological deficit, no bowel or bladder dysfunction.
 Abnormalities noted above addressed in MDM.`,
@@ -5909,6 +6138,18 @@ Strangulated haemorrhoids: No irreducible, dusky or necrotic prolapsed haemorrho
 Malignancy: No rectal mass, no unintentional weight loss, no change in bowel habit.
 Significant haemorrhage: No haemodynamic instability, no pallor, bleeding not ongoing.
 Abnormalities noted above addressed in MDM.`,
+    dental: `Airway compromise / Ludwig's angina: No stridor, no drooling, able to swallow own saliva, floor of mouth soft and not raised, tongue not displaced.
+Deep neck space infection: No neck swelling crossing the midline, no trismus, no uvular deviation, no muffled voice.
+Orbital spread: No periorbital swelling, no proptosis, eye movements full and painless, visual acuity unchanged.
+Sepsis: No fever, tachycardia or hypotension; not systemically unwell.
+Abnormalities noted above addressed in MDM.`,
+    facial_swelling: `Airway compromise / angioedema: No stridor, no drooling, no swelling of the tongue, floor of mouth or uvula, voice normal.
+Anaphylaxis: No hypotension, no bronchospasm, no widespread urticaria.
+Orbital cellulitis: No proptosis, eye movements full and painless, visual acuity unchanged.
+Necrotising soft tissue infection: No crepitus, no skin necrosis or bullae, pain not out of proportion to examination.
+Deep neck space infection: No neck swelling crossing the midline, no trismus.
+Sepsis: No fever, tachycardia or hypotension; not systemically unwell.
+Abnormalities noted above addressed in MDM.`,
     gi_bleed: `Haemorrhagic shock: No tachycardia, hypotension, pallor, diaphoresis, cool peripheries or delayed capillary refill.
 Variceal bleeding / chronic liver disease: No jaundice, ascites, caput medusae, spider naevi or asterixis.
 Brisk upper GI bleed presenting as haematochezia: No haemodynamic instability accompanying rectal bleeding.
@@ -5922,7 +6163,7 @@ Necrotising fasciitis: No crepitus, no rapidly spreading erythema, no bullae or 
 Kawasaki disease: No conjunctival injection, no strawberry tongue, no cervical lymphadenopathy (paediatric context).
 Anaphylaxis: No angioedema, no bronchospasm, no urticaria with systemic features.
 Abnormalities noted above addressed in MDM.`,
-    urti: `Bacterial pneumonia: No focal consolidation signs, oxygen saturation normal, respiratory rate normal.
+    urti: `Bacterial pneumonia: ${cite(['curb65'], 'No focal consolidation signs, oxygen saturation normal, respiratory rate normal.', 'No focal consolidation signs.')}
 Epiglottitis / supraglottitis: No drooling, no stridor, no tripod positioning, pharynx visualised without distress.
 Peritonsillar abscess: No trismus, no uvular deviation, no muffled voice unless documented.
 Influenza with complications: Vital signs stable, no respiratory distress, no secondary bacterial infection signs.
@@ -6082,6 +6323,35 @@ function refreshDetailDropdowns() {
   document.querySelectorAll('[id^="det-"]').forEach(box => { if (examFindingDef(box.id.slice(4))) updateDetailDropdown(box.id.slice(4)); });
 }
 
+// The affected tooth, described in words ("right upper lateral incisor"); a blank part prints as ___
+const TOOTH_NAMES = ['central incisor', 'lateral incisor', 'canine', '1st premolar', '2nd premolar', '1st molar', '2nd molar', '3rd molar (wisdom tooth)'];
+
+function toothText(f, parts) {
+  if (!parts.side && !parts.jaw && !parts.tooth && !(parts.also || '').trim()) return '';
+  const also = (parts.also || '').trim();
+  return `${f.label}: ${[parts.side || '___', parts.jaw || '___', parts.tooth || '___'].join(' ')}${also ? ', also involving ' + also : ''}`;
+}
+
+function toothHTML(f) {
+  examFindings[f.id] = '';
+  const sel = (part, placeholder, options) => `<select data-tooth="${part}" onchange="updateTooth('${f.id}')" style="${ROS_INPUT_STYLE}">
+      <option value="">${placeholder}</option>${options.map(o => `<option value="${o}">${capitalizeFirst(o)}</option>`).join('')}</select>`;
+  return `<div class="field-group" id="tooth-${f.id}" style="margin-bottom:10px;">
+    <div class="field-label">${f.label}</div>
+    <div class="vitals-grid">${sel('side', '-- Side --', ['right', 'left'])}${sel('jaw', '-- Upper / lower --', ['upper', 'lower'])}${sel('tooth', '-- Tooth --', TOOTH_NAMES)}</div>
+    <input type="text" autocomplete="off" data-tooth="also" placeholder="Also involving (optional)" oninput="updateTooth('${f.id}')" style="${ROS_INPUT_STYLE};margin-top:6px;">
+  </div>`;
+}
+
+function updateTooth(id) {
+  const parts = {};
+  document.querySelectorAll(`#tooth-${id} [data-tooth]`).forEach(el => { parts[el.dataset.tooth] = el.value; });
+  examFindings[id] = toothText(examFindingDef(id), parts);
+  const gate = examFindings[id] && examGateOfFinding(id);
+  if (gate) autoEnableExamSection(gate);
+  markExamDirty();
+}
+
 function buildModuleHTML(moduleKey, title, sectionDefs) {
   let html = `<div class="section">
     <div class="section-header open" onclick="toggleSection(this)">
@@ -6096,6 +6366,8 @@ function buildModuleHTML(moduleKey, title, sectionDefs) {
       const only = f.only ? ` data-only="${f.only}"` : '';
       if (f.type === 'detail-dropdown') {
         html += detailDropdownHTML(f);
+      } else if (f.type === 'tooth') {
+        html += toothHTML(f);
       } else if (f.type === 'chip-list') {
         // Tap-to-toggle chip multi-select
         examFindings[f.id] = '';
@@ -7622,6 +7894,124 @@ function buildRectalModule(container) {
     {key:'rectal', title:'Rectal Exam (omitted until tapped)'}
   ];
   container.innerHTML = buildModuleHTML('rectal_pain', 'Haemorrhoids / Rectal Pain Exam Findings', secs);
+}
+
+// --- DENTAL PAIN (± FACIAL SWELLING) ---
+const DENTAL_SWELLING_SITES = ['cheek', 'jaw', 'submandibular', 'submental', 'periorbital', 'upper lip'];
+
+function buildDentalModule(container) {
+  window.examData = window.examData || {};
+  window.examData.dental = {
+    general: [
+      {id:'dn_gen', normal:'Alert, comfortable, not systemically unwell', abnormal:'Appears systemically unwell, febrile or toxic'}
+    ],
+    airway: [
+      {id:'dn_saliva', normal:'Able to swallow own saliva, no drooling', abnormal:'Unable to swallow own saliva, drooling'},
+      {id:'dn_voice', normal:'Voice normal, no muffled ("hot potato") voice', abnormal:'Muffled ("hot potato") voice'},
+      {id:'dn_stridor', normal:'No stridor', abnormal:'Stridor present'},
+      {id:'dn_trismus', normal:'No trismus, mouth opens 3 or more finger-breadths', abnormal:'Trismus, mouth opening limited to ___ finger-breadths'}
+    ],
+    dentition: [
+      {id:'dn_tooth', type:'tooth', label:'Affected tooth'},
+      {id:'dn_caries', normal:'No visible caries or fracture', abnormal:'Caries or fracture of the affected tooth: ___'},
+      {id:'dn_percuss', normal:'Affected tooth not tender to percussion', abnormal:'Affected tooth tender to percussion'},
+      {id:'dn_mobile', normal:'Affected tooth not mobile', abnormal:'Affected tooth mobile'},
+      {id:'dn_socket', omit:true, normal:'Extraction socket healing normally, clot present',
+        abnormal:'Empty extraction socket with exposed bone and surrounding tenderness, consistent with dry socket (alveolar osteitis)'}
+    ],
+    oral: [
+      {id:'dn_gum', normal:'No gum swelling or fluctuance', abnormal:'Gum swelling with fluctuance next to the affected tooth, consistent with dental abscess'},
+      {id:'dn_pericor', normal:'No pericoronitis', abnormal:'Pericoronitis: swollen, inflamed gum over a partly erupted wisdom tooth'},
+      {id:'dn_pus', normal:'No pus or discharge', abnormal:'Pus discharging from ___'},
+      {id:'dn_floor', normal:'Floor of mouth not raised, tongue not displaced', abnormal:'Floor of mouth raised, tongue pushed upward'},
+      {id:'dn_pharynx', normal:'Oropharynx normal, uvula midline', abnormal:'Oropharyngeal swelling or uvular deviation'}
+    ],
+    bimanual: [
+      {id:'dn_bimanual', normal:'Floor of the mouth and submandibular region soft, non-tender, no induration',
+        abnormal:'Floor of the mouth or submandibular region firm, tender or indurated'}
+    ],
+    face: [
+      {id:'dn_face_swell', type:'multi-dropdown', label:'Facial swelling', options:DENTAL_SWELLING_SITES, emptyNormal:true, normal:'No facial swelling'},
+      {id:'dn_cellulitis', normal:'No overlying erythema or warmth', abnormal:'Overlying erythema, warmth and tenderness (cellulitis)'}
+    ],
+    neck: [
+      {id:'dn_neck_swell', normal:'No neck swelling, nothing crossing the midline', abnormal:'Neck swelling extending ___, crossing the midline'},
+      {id:'dn_nodes', normal:'No cervical lymphadenopathy', abnormal:'Tender cervical lymphadenopathy'}
+    ]
+  };
+  const secs = [
+    {key:'general', title:'General'},
+    {key:'airway', title:'Airway'},
+    {key:'dentition', title:'Dentition'},
+    {key:'oral', title:'Gums and Oral Cavity'},
+    {key:'bimanual', title:'Bimanual Palpation (floor of mouth)'},
+    {key:'face', title:'Face'},
+    {key:'neck', title:'Neck'}
+  ];
+  container.innerHTML = buildModuleHTML('dental', 'Dental Pain Exam Findings', secs);
+}
+
+// --- FACIAL SWELLING (NON-DENTAL) ---
+function buildFacialSwellingModule(container) {
+  window.examData = window.examData || {};
+  window.examData.facial_swelling = {
+    general: [
+      {id:'fs_gen', normal:'Alert, comfortable, not systemically unwell', abnormal:'Appears systemically unwell, febrile or toxic'}
+    ],
+    airway: [
+      {id:'fs_angio', type:'multi-dropdown', label:'Angioedema', options:['lips', 'tongue', 'floor of mouth', 'uvula', 'soft palate'],
+        emptyNormal:true, normal:'No swelling of the lips, tongue, floor of mouth or uvula'},
+      {id:'fs_stridor', normal:'No stridor, voice normal', abnormal:'Stridor or hoarse voice'},
+      {id:'fs_drool', normal:'Able to swallow own saliva, no drooling', abnormal:'Unable to swallow own saliva, drooling'}
+    ],
+    face: [
+      {id:'fs_swell', type:'multi-dropdown', label:'Facial swelling', options:['right cheek', 'left cheek', 'right periorbital', 'left periorbital',
+        'upper lip', 'lower lip', 'right jaw', 'left jaw', 'right parotid region', 'left parotid region', 'submandibular', 'submental']}
+    ],
+    eye: [
+      {id:'fs_periorb', normal:'No periorbital swelling', abnormal:'Periorbital swelling and erythema on the ___'},
+      {id:'fs_lids', normal:'Eyelids can be opened to examine the eye', abnormal:'Unable to open the eyelids because of swelling'},
+      {id:'fs_proptosis', normal:'No proptosis', abnormal:'Proptosis'},
+      {id:'fs_eom', normal:'Eye movements full and painless', abnormal:'Painful or restricted eye movements'},
+      {id:'fs_va', normal:'Visual acuity unchanged', abnormal:'Reduced visual acuity: ___'}
+    ],
+    salivary: [
+      {id:'fs_parotid', normal:'No parotid swelling or tenderness', abnormal:'Parotid swelling and tenderness on the ___'},
+      {id:'fs_submand', normal:'No submandibular gland swelling', abnormal:'Submandibular gland swelling on the ___'},
+      {id:'fs_duct', normal:"No pus from Stensen's or Wharton's duct", abnormal:'Pus expressed from the ___ duct'},
+      {id:'fs_stone', normal:'No palpable duct stone', abnormal:'Palpable stone in the ___ duct'}
+    ],
+    sinus_teeth: [
+      {id:'fs_sinus', normal:'No sinus tenderness', abnormal:'Sinus tenderness over the ___'},
+      {id:'fs_teeth', normal:'No teeth tender to percussion', abnormal:'Tooth tender to percussion: ___'}
+    ],
+    skin: [
+      {id:'fs_cellulitis', normal:'No overlying erythema or warmth', abnormal:'Overlying erythema, warmth and tenderness (cellulitis)'},
+      {id:'fs_bite', normal:'No bite or puncture wound', abnormal:'Bite or puncture wound at ___'},
+      {id:'fs_zoster', normal:'No vesicular rash', abnormal:'Dermatomal vesicular rash, consistent with shingles (herpes zoster)'},
+      {id:'fs_urticaria', normal:'No urticaria', abnormal:'Urticaria present'},
+      {id:'fs_necrosis', normal:'No crepitus, skin necrosis or bullae', abnormal:'Crepitus, skin necrosis or bullae present'}
+    ],
+    neck: [
+      {id:'fs_nodes', normal:'No cervical lymphadenopathy', abnormal:'Tender cervical lymphadenopathy'},
+      {id:'fs_neck_swell', normal:'No neck swelling', abnormal:'Neck swelling extending ___'}
+    ],
+    neuro: [
+      {id:'fs_facial', normal:'Facial nerve function intact, symmetrical facial movements', abnormal:'Facial weakness on the ___ (forehead spared / forehead involved)'}
+    ]
+  };
+  const secs = [
+    {key:'general', title:'General'},
+    {key:'airway', title:'Airway'},
+    {key:'face', title:'Face'},
+    {key:'eye', title:'Eyes (periorbital vs orbital)'},
+    {key:'salivary', title:'Salivary Glands'},
+    {key:'sinus_teeth', title:'Sinuses and Teeth'},
+    {key:'skin', title:'Skin'},
+    {key:'neck', title:'Neck'},
+    {key:'neuro', title:'Facial Nerve'}
+  ];
+  container.innerHTML = buildModuleHTML('facial_swelling', 'Facial Swelling Exam Findings', secs);
 }
 
 function buildGIBleedModule(container) {
