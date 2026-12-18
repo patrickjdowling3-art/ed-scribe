@@ -5281,7 +5281,7 @@ const DECISION_TOOLS = {
     ],
     result: (score, v) => {
       const [low, high] = v.sex === 'female' ? [2, 10] : [1, 9];
-      return `${score}/10 (${score <= low ? 'low risk, consider other diagnoses' : score >= high ? 'high risk, consider treatment without CT' : 'intermediate risk'})`;
+      return `${score}/10 (${score <= low ? 'low risk, consider other diagnoses' : score >= high ? 'high risk, surgical review' : 'intermediate risk'})`;
     }
   },
   centor: {
